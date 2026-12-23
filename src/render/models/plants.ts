@@ -68,7 +68,7 @@ export function small(kind: SmallKind, seed = 1) {
 export function tuft() {
   const b = new Builder(3);
   for (let i = 0; i < 5; i++) { const a = i * 1.31, dx = Math.cos(a), dz = Math.sin(a), h = 0.26 + (i % 3) * 0.1, w = 0.05; const px = -dz * w, pz = dx * w, o: V3 = [dx * 0.07, 0, dz * 0.07]; const up: V3 = [dx * 0.25, 1, dz * 0.25];
-    const c0: RGB = [0.72, 0.78, 0.72], c1: RGB = [1.0, 1.0, 1.0], c2: RGB = [1.22, 1.2, 1.0];
+    const c0: RGB = [0.62, 0.68, 0.66], c1: RGB = [0.8, 0.84, 0.76], c2: RGB = [1.0, 1.0, 0.82];
     const v = [[o[0] - px, 0, o[2] - pz], [o[0] + px, 0, o[2] + pz], [o[0] + dx * h * 0.3 - px * 0.7, h * 0.6, o[2] + dz * h * 0.3 - pz * 0.7], [o[0] + dx * h * 0.3 + px * 0.7, h * 0.6, o[2] + dz * h * 0.3 + pz * 0.7], [o[0] + dx * h * 0.85, h, o[2] + dz * h * 0.85]] as V3[];
     const id = v.map((p, k) => b.vert(p, up, k < 2 ? c0 : k < 4 ? c1 : c2, 0, k < 2 ? 0 : k < 4 ? 0.06 : 0.16)); b.idx.push(id[0], id[1], id[3], id[0], id[3], id[2], id[2], id[3], id[4]); }
   return b.build();

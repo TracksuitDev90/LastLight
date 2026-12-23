@@ -139,7 +139,7 @@ vec3 paintLight(vec3 base, vec3 N, vec3 P, vec3 Vw, float shadow, float glow){
   float lum = dot(base,vec3(.3,.55,.15));
   vec3 shade = mix(vec3(lum),base,1.18)*uShade*(1.+.16*N.y);
   vec3 col = mix(shade, base*uSunCol, lit);
-  col += base*uSunCol*.16*smoothstep(.62,.95,ndl+brush*.24)*shadow;
+  col += base*uSunCol*.10*smoothstep(.70,.98,ndl+brush*.24)*shadow;
   float fres = 1.-max(dot(N,Vw),0.);
   col += uRim*fres*fres*fres*(.25+.75*max(N.y,0.))*(.30+.5*base);
   // The Heartlight keeps its circle a little warmer and brighter at night.
@@ -151,6 +151,8 @@ vec3 paintLight(vec3 base, vec3 N, vec3 P, vec3 Vw, float shadow, float glow){
   col += base*max(glow*uGlow-1.,0.)*.22;
   // Rain darkens, then the top faces pick up a sheen.
   col = mix(col, col*.80+uRim*.16*smoothstep(.75,1.,N.y)*(.4+dab.r), uWet*.75);
+  // Soft shoulder: brights keep their hue instead of clipping to white.
+  vec3 hiC = max(col-.74,0.); col = min(col,vec3(.74))+.26*(1.-exp(-hiC/.30));
   return mistMix(col,P);
 }
 `;
@@ -165,6 +167,7 @@ export interface PaintOpts {
   /** Extra declarations for `surface`. */ decl?: string;
   uniforms?: Record<string, THREE.IUniform>;
   transparent?: boolean;
+  /** Drawn through an InstancedMesh with an `iTint` attribute (rgb, amount). */ inst?: boolean;
 }
 
 export function paint(o: PaintOpts = {}) {
@@ -173,6 +176,8 @@ export function paint(o: PaintOpts = {}) {
   if (o.leaf) defines.LEAF = '';
   if (o.see) defines.SEE = '';
   if (o.actor) defines.ACTOR = '';
+  // three only defines USE_INSTANCING for the vertex stage.
+  if (o.inst) defines.INST = '';
   const m = new THREE.ShaderMaterial({
     lights: true, vertexColors: true, defines, side: o.double ? THREE.DoubleSide : THREE.FrontSide, transparent: !!o.transparent,
     uniforms: {
@@ -238,7 +243,7 @@ export function paint(o: PaintOpts = {}) {
       #ifdef LEAF
         uniform sampler2D uLeaf; varying vec2 vLeaf;
       #endif
-      #ifdef USE_INSTANCING
+      #ifdef INST
         varying vec4 vTint;
       #endif
       #ifdef ACTOR
@@ -251,7 +256,7 @@ export function paint(o: PaintOpts = {}) {
       ${o.decl ?? ''}
       void main(){
         vec3 base = vCol.rgb, P = vP, N = normalize(vN); float glow = vGlowA;
-        #ifdef USE_INSTANCING
+        #ifdef INST
           base = mix(base, base*vTint.rgb*1.0, vTint.a);
         #endif
         #ifdef LEAF
@@ -260,7 +265,7 @@ export function paint(o: PaintOpts = {}) {
         #ifdef SEE
           for(int i=0;i<${FOCI};i++){
             vec3 f = uFocus[i];
-            if(vVw.z>f.z+1.2){ float q = length((vVw.xy-f.xy)*vec2(1.,.85)); if(q<2.3 && ign(gl_FragCoord.xy) > smoothstep(1.1,2.3,q)*.86+.14) discard; }
+            if(vVw.z>f.z+1.2){ float q = length((vVw.xy-f.xy)*vec2(1.,.85)); if(q<1.75 && ign(gl_FragCoord.xy) > smoothstep(.8,1.75,q)*.82+.18) discard; }
           }
         #endif
         #ifdef ACTOR

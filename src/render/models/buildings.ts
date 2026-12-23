@@ -6,7 +6,7 @@ import type { BuildKind, DecorKind } from '../../data/buildings';
 
 export type Theme = 'wild' | 'lush' | 'forged' | 'sky';
 const WOOD = '#8a5a48', WOOD2 = '#a87456', DARK = '#5b3a44', STONE = '#b9b3d4', STONE2 = '#8f89b4', PALE = '#ddd8ee', MOSS = '#9fd04a', CY = '#59e0f0', CY2 = '#d4fbff', BRASS = '#e0a743';
-const ROOF: Record<Theme, [string, string, string]> = { wild: ['#ff8a6b', '#d44a72', '#7a2f6c'], lush: ['#c8ee52', '#4fb060', '#1f6f6e'], forged: ['#8a5a78', '#54375c', '#2f2142'], sky: ['#cfe0ff', '#7f8cf0', '#4a49b0'] };
+const ROOF: Record<Theme, [string, string, string]> = { wild: ['#ff8a6b', '#d44a72', '#7a2f6c'], lush: ['#c8ee52', '#4fb060', '#1f6f6e'], forged: ['#f0935f', '#a3466a', '#462a5e'], sky: ['#cfe0ff', '#7f8cf0', '#4a49b0'] };
 const grad = (...cs: string[]) => { const c = cs.map(hex); return (t: number): RGB => { const f = Math.max(0, Math.min(0.9999, t)) * (c.length - 1), i = Math.floor(f); return mixRGB(c[i], c[i + 1], f - i); }; };
 const petalW = (w: number, peak = 0.45) => (t: number) => w * Math.pow(Math.max(0, Math.sin(Math.PI * Math.pow(t, Math.log(0.5) / Math.log(peak)))), 0.8);
 

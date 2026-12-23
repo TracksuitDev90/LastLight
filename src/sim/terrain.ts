@@ -108,7 +108,10 @@ export function waterDepth(x: number, z: number) { const [u, v] = toUV(x, z); if
 
 export interface TreeSpot { x: number; z: number; kind: string; s: number; r: number }
 export interface NodeSpot { id: number; res: Res; x: number; z: number; max: number }
-export interface Valley { trees: TreeSpot[]; nodes: NodeSpot[]; rocks: { x: number; z: number; s: number; r: number; v: number }[]; small: { x: number; z: number; kind: string; s: number; r: number; v: number }[]; nav: Uint8Array }
+/** What is left of whoever lived here before. */
+export interface Ruin { kind: 'wall' | 'pillar' | 'arch'; x: number; z: number; r: number; seed: number }
+const RUINS: [Ruin['kind'], number, number, number, number][] = [['wall', -9.5, -9.5, 0.5, 1], ['pillar', -7.5, 10.5, 0, 2], ['pillar', 10.2, -8.5, 0, 1], ['wall', 8.6, 9.2, -0.7, 2], ['arch', -20, -3.4, 1.5, 1], ['wall', -17.5, 6.5, 2.2, 3], ['pillar', -22.5, 1.6, 0, 3], ['wall', 3, -18.5, 0.2, 2]];
+export interface Valley { ruins: Ruin[]; trees: TreeSpot[]; nodes: NodeSpot[]; rocks: { x: number; z: number; s: number; r: number; v: number }[]; small: { x: number; z: number; kind: string; s: number; r: number; v: number }[]; nav: Uint8Array }
 
 let valley: Valley | null = null;
 export function getValley(): Valley {
@@ -161,6 +164,8 @@ export function getValley(): Valley {
     if (sd < 3.2) { if (sd > 2.1 && rng.chance(0.6)) small.push({ x, z, kind: 'reeds', s: rng.range(0.8, 1.2), r: rng.range(0, 6), v: 0 }); continue; }
     small.push({ x, z, kind: rng.weighted(kinds), s: rng.range(0.75, 1.4), r: rng.range(0, 6.28), v: rng.int(0, 3) });
   }
+  const ruins: Ruin[] = RUINS.map(([kind, u, v, r, seed]) => { const [x, z] = toXZ(u, v); return { kind, x, z, r: r + Math.PI / 4, seed }; });
+  for (const q of ruins) { const c = Math.cos(q.r), s = -Math.sin(q.r); for (const o of q.kind === 'pillar' ? [0] : q.kind === 'arch' ? [-1.5, 1.5] : [-1.1, 0, 1.1]) rocks.push({ x: q.x + c * o, z: q.z + s * o, s: 0.72, r: 0, v: -1 }); }
   const nav = new Uint8Array(N * N);
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
     const x = i - HALF + 0.5, z = j - HALF + 0.5, [u, v] = toUV(x, z), r = Math.hypot(u, v), rd = roadDist(u, v);
@@ -178,6 +183,6 @@ export function getValley(): Valley {
   const block = (x: number, z: number, r: number) => { for (let j = Math.floor(z - r + HALF); j <= Math.floor(z + r + HALF); j++) for (let i = Math.floor(x - r + HALF); i <= Math.floor(x + r + HALF); i++) if (i >= 0 && j >= 0 && i < N && j < N && Math.hypot(i - HALF + 0.5 - x, j - HALF + 0.5 - z) < r) nav[j * N + i] = 0; };
   rocks.forEach((r) => { if (r.s > 0.7) block(r.x, r.z, r.s * 0.8); });
   block(0, 0, 1.9);
-  valley = { trees, nodes, rocks, small, nav };
+  valley = { ruins, trees, nodes, rocks, small, nav };
   return valley;
 }

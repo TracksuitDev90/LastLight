@@ -60,7 +60,9 @@ export class Sim {
   }
 
   /* ---------- time ---------- */
-  advance(dt: number) { this.acc = Math.min(this.acc + dt, 0.6); while (this.acc >= 1 / 30) { this.acc -= 1 / 30; this.step(1 / 30); } }
+  advance(dt: number) { this.acc = Math.min(this.acc + dt, 0.6); while (this.acc >= 1 / 30) { this.acc -= 1 / 30; this.pre?.(); this.step(1 / 30); } }
+  /** Called before each fixed step, so the renderer can remember where everything was. */ pre?: () => void;
+  /** How far we are between two steps, 0..1. */ get alpha() { return this.acc * 30; }
   step(dt: number) {
     const s = this.s; if (s.over === 'lost') return;
     s.time += dt; s.t += dt; if (this.navDirty) this.rebuild();
