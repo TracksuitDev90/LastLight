@@ -28,6 +28,7 @@ export const U = {
   uClear: { value: 0.2 },
   uPx: { value: 0.03 },
   uWind: { value: new THREE.Vector3(0.7, 0.4, 1) },
+  /** Where grass has been pushed, and how flat: see Tread in elements.ts. */ uTread: { value: null as THREE.Texture | null }, uTreadAt: { value: new THREE.Vector4(0, 0, 0, 0) },
   uHeart: { value: new THREE.Vector4(0, 0, 15, 1) },
   uTex: { value: null as THREE.Texture | null },
   /** Crisp fine detail: R grass blades, G grit and pebbles, B chipped stone, A wood fibre. */
@@ -220,6 +221,7 @@ export interface PaintOpts {
   /** Dithers away when it stands between the camera and a creature. */ see?: boolean;
   double?: boolean;
   /** Per-object uniforms: uTint(rgb, amount), uFlash, uDissolve, uFade. */ actor?: boolean;
+  /** Short enough to be trodden on: bends where creatures pass. */ tread?: boolean;
   /** Extra GLSL run on `base` before lighting. Has P, N, dabs. */ surface?: string;
   /** Extra declarations for `surface`. */ decl?: string;
   uniforms?: Record<string, THREE.IUniform>;
@@ -231,6 +233,7 @@ export interface PaintOpts {
 export function paint(o: PaintOpts = {}) {
   const defines: Record<string, string> = {};
   if (o.sway) defines.SWAY = '';
+  if (o.tread) defines.TREAD = '';
   if (o.leaf) defines.LEAF = '';
   if (o.see) defines.SEE = '';
   if (o.actor || o.surface || o.plain) defines.PLAIN = '';
@@ -255,6 +258,9 @@ export function paint(o: PaintOpts = {}) {
       #ifndef USE_SKINNING
         attribute vec2 aux;
       #endif
+      #ifdef TREAD
+        uniform sampler2D uTread; uniform vec4 uTreadAt;
+      #endif
       #ifdef USE_INSTANCING
         attribute vec4 iTint; varying vec4 vTint;
       #endif
@@ -270,17 +276,21 @@ export function paint(o: PaintOpts = {}) {
         #include <begin_vertex>
         #include <skinning_vertex>
         #ifdef SWAY
-          vec3 org = vec3(0.);
+          vec3 org = vec3(0.); mat3 turnBack = mat3(1.);
           #ifdef USE_INSTANCING
-            org = instanceMatrix[3].xyz;
+            // Wind and footsteps push in world directions, whichever way this blade was planted.
+            org = instanceMatrix[3].xyz; mat3 rootM = mat3(instanceMatrix); turnBack = transpose(rootM)/dot(rootM[0],rootM[0]);
           #endif
           float gust = sin(uTime*1.3+dot(org.xz,vec2(.21,.17))+aux.y)+.5*sin(uTime*2.9+org.x*.6+aux.y*3.+position.y);
           float gw = gustAt(org.xz+(position.xz)*.6);
-          transformed.xz += uWind.xy*((gust*.5+.35)*uWind.z+gw*1.5)*aux.x;
+          transformed.xz += (turnBack*vec3(uWind.x,0.,uWind.y)).xz*((gust*.5+.35)*uWind.z+gw*1.5)*aux.x;
           #ifdef LEAF
             if(uv.x>=0.){ float fl=sin(uTime*7.+dot(position,vec3(9.,7.,11.))+org.x)*(.35+gw); transformed.y+=fl*aux.x*.20; transformed.x+=fl*aux.x*.13; }
           #endif
           transformed.y -= abs(gust)*aux.x*.12*uWind.z;
+          #ifdef TREAD
+            vec2 tq = org.xz+position.xz*.5; if(max(abs(tq.x-uTreadAt.x),abs(tq.y-uTreadAt.y))<uTreadAt.w){ vec4 tr = texture2D(uTread,tq*uTreadAt.z); vec2 pu = tr.xy*2.-1.; pu *= step(.012,abs(pu)); float up = clamp(position.y*2.2,0.,1.); transformed.xz += (turnBack*vec3(pu.x,0.,pu.y)).xz*up*.42; transformed.y *= 1.-tr.z*.62; }
+          #endif
         #endif
         #include <project_vertex>
         vec4 worldPosition = vec4(transformed,1.);
@@ -366,12 +376,12 @@ export function paintDepth(leaf?: THREE.Texture) {
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>\nuniform float uTime; uniform vec3 uWind; attribute vec2 aux; float gustAt(vec2 p){ float a=dot(p,vec2(.86,.5)), b=dot(p,vec2(-.5,.86)); float s=.5+.5*sin(a*.30-uTime*1.75+1.9*sin(b*.17+uTime*.21)), m=.5+.5*sin(a*.071-uTime*.40+b*.05); return s*s*s*smoothstep(.30,.80,m)*uWind.z; } ${leaf ? 'varying vec2 vLeaf;' : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vec3 org=vec3(0.);
+        vec3 org=vec3(0.); mat3 turnBack=mat3(1.);
         #ifdef USE_INSTANCING
-          org=instanceMatrix[3].xyz;
+          org=instanceMatrix[3].xyz; mat3 rootM=mat3(instanceMatrix); turnBack=transpose(rootM)/dot(rootM[0],rootM[0]);
         #endif
         float gust = sin(uTime*1.3+dot(org.xz,vec2(.21,.17))+aux.y)+.5*sin(uTime*2.9+org.x*.6+aux.y*3.+position.y);
-        transformed.xz += uWind.xy*((gust*.5+.35)*uWind.z+gustAt(org.xz+position.xz*.6)*1.5)*aux.x;
+        transformed.xz += (turnBack*vec3(uWind.x,0.,uWind.y)).xz*((gust*.5+.35)*uWind.z+gustAt(org.xz+position.xz*.6)*1.5)*aux.x;
         ${leaf ? 'vLeaf = uv;' : ''}`);
     if (leaf) s.fragmentShader = s.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform sampler2D uLeaf; varying vec2 vLeaf;')

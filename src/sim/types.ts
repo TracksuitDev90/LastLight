@@ -12,7 +12,8 @@ export type ActKind =
   | 'idle' | 'wander' | 'sit' | 'sleep' | 'work' | 'gather' | 'carry' | 'build' | 'repair' | 'goto'
   | 'chase' | 'splash' | 'cuddle' | 'share' | 'ball' | 'watch' | 'greet' | 'partner'
   | 'cozy' | 'inspect' | 'puddle' | 'bathe' | 'tidy' | 'leaves' | 'flowernap' | 'lurk' | 'roof' | 'warm' | 'hide'
-  | 'horn' | 'cheer' | 'mourn' | 'pet' | 'comfort' | 'explore' | 'rescue' | 'home' | 'arrive' | 'collect' | 'visit' | 'startle' | 'intro';
+  | 'horn' | 'cheer' | 'mourn' | 'pet' | 'comfort' | 'explore' | 'rescue' | 'home' | 'arrive' | 'collect' | 'visit' | 'startle' | 'intro'
+  | 'kindle' | 'dance' | 'surf' | 'shower' | 'burrow' | 'juggle' | 'soar' | 'whirl' | 'bloom' | 'grow' | 'phase' | 'veil' | 'dash' | 'discharge' | 'simmer' | 'vent';
 
 export interface Act { k: ActKind; t: number; dur: number; x?: number; z?: number; who?: number; id?: number; stage?: number; n?: number; res?: Res; tag?: string }
 export type CState = 'free' | 'down' | 'caged' | 'held' | 'wild';

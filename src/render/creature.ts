@@ -8,7 +8,7 @@ import { clamp, damp, lerp, angDiff, TAU } from '../core/math';
 
 export type Anim =
   | 'idle' | 'sleep' | 'sit' | 'work' | 'dig' | 'cheer' | 'hop' | 'spin' | 'splash' | 'alert' | 'attack' | 'cast' | 'hurt' | 'down' | 'caged'
-  | 'pet' | 'love' | 'eat' | 'shake' | 'trip' | 'grumble' | 'peek' | 'polish' | 'wave' | 'float' | 'huddle' | 'bury' | 'grieve' | 'inspect';
+  | 'pet' | 'love' | 'eat' | 'shake' | 'trip' | 'grumble' | 'peek' | 'polish' | 'wave' | 'float' | 'huddle' | 'bury' | 'grieve' | 'inspect' | 'juggle';
 
 type Ch = 'y' | 'pz' | 'rx' | 'ry' | 'rz' | 'sq' | 'hx' | 'hy' | 'hz' | 'ear' | 'fl' | 'fr' | 'bl' | 'br' | 'flz' | 'frz' | 'blz' | 'brz' | 'jaw';
 const CH: Ch[] = ['y', 'pz', 'rx', 'ry', 'rz', 'sq', 'hx', 'hy', 'hz', 'ear', 'fl', 'fr', 'bl', 'br', 'flz', 'frz', 'blz', 'brz', 'jaw'];
@@ -230,6 +230,7 @@ export class CreatureView {
       case 'huddle': p.sq = -0.15 + s(w * 17) * 0.008; p.hx = 0.16; p.ear = 0.8; break;
       case 'bury': p.y = -0.45; p.ear = -0.3; break;
       case 'grieve': p.hx = 0.34; p.sq = -0.13; p.ear = 1.1; p.rz = s(w * 0.8) * 0.03; break;
+      case 'juggle': p.rx = -0.28; p.hx = -0.3; p.sq = 0.06 + s(w * 5) * 0.03; p.fl = 0.34 + s(w * 5) * 0.14; p.fr = 0.34 - s(w * 5) * 0.14; p.rz = s(w * 2.5) * 0.06; break;
       case 'inspect': p.rx = 0.2; p.hz = s(w * 1.6) * 0.24; p.pz = 0.1 + s(w * 2.3) * 0.04; p.ear = -0.4; break;
     }
   }

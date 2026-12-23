@@ -11,6 +11,7 @@ import { cellOf, cellX, cellZ } from './nav';
 import type { Sim } from './sim';
 import type { Act, ActKind, Creature } from './types';
 import { fightTick, releaseHeld } from './battle';
+import { habit, habits } from './nature';
 
 /* ---------- bonds ---------- */
 export const TIERS = ['Strangers', 'Acquaintances', 'Friends', 'Close friends', 'Best friends'] as const;
@@ -36,6 +37,7 @@ export function remember(S: Sim, c: Creature, text: string) { c.memories.push({ 
 export function friendsOf(S: Sim, c: Creature, min = 30) { return S.home.filter((o) => o !== c && S.bond(c.id, o.id) >= min).sort((a, b) => S.bond(c.id, b.id) - S.bond(c.id, a.id)); }
 
 /* ---------- moving ---------- */
+const STRIDE: Record<Species, (t: number) => number> = { fire: (t) => 1.02 + 0.3 * Math.sin(t * 5.3), water: (t) => 1.04 + 0.34 * Math.sin(t * 2.6), earth: (t) => 0.5 + 0.86 * Math.abs(Math.sin(t * 3.9)), wind: (t) => 1.06 + 0.24 * Math.sin(t * 1.7), nature: (t) => 1 + 0.16 * Math.sin(t * 3), fog: (t) => 1.04 + 0.3 * Math.sin(t * 1.2), storm: (t) => (Math.sin(t * 2.4) > -0.25 ? 1.36 : 0.34), magma: (t) => 0.55 + 0.78 * Math.abs(Math.sin(t * 3.4)) };
 /** Walk towards a point. True once there. */
 export function go(S: Sim, c: Creature, x: number, z: number, mul: number, dt: number, near = 0.45): boolean {
   if (c.alt > 0.05) { c.alt = Math.max(0, c.alt - dt * 5); if (c.alt > 0.6) return false; }
@@ -44,8 +46,10 @@ export function go(S: Sim, c: Creature, x: number, z: number, mul: number, dt: n
   if (c.repath <= 0 || dist2(c.gx, c.gz, x, z) > 1.2 || (!c.path.length && d > 1.2)) { c.gx = x; c.gz = z; c.path = S.nav.find(c.x, c.z, x, z, false); c.pi = 0; c.repath = 1.6 + S.rng.next(); }
   let tx = x, tz = z;
   while (c.pi < c.path.length) { const q = c.path[c.pi], qx = cellX(q), qz = cellZ(q); if (dist2(c.x, c.z, qx, qz) < 0.6) { c.pi++; continue; } if (c.pi < c.path.length - 1 || d > 1.3) { tx = qx; tz = qz; } break; }
-  const a = Math.atan2(tx - c.x, tz - c.z), w = waterDepth(c.x, c.z), sp = S.speed(c) * mul * (w > 0.3 && !DEF[c.sp].hover ? (c.sp === 'water' ? 1.2 : 0.55) : 1) * (S.nav.path[cellOf(c.x, c.z)] ? 1.18 : 1);
-  const ax = Math.sin(a) * sp, az = Math.cos(a) * sp; c.vx += (ax - c.vx) * damp(8, dt); c.vz += (az - c.vz) * damp(8, dt);
+  // In peacetime everyone moves like what they are: Water glides, Earth lurches, Storm darts, Wind and Fog never go quite straight.
+  const calm = !S.underAttack && c.busy !== 'rescue', T = S.s.time * 1 + c.seed % 9, weave = calm && d > 1.6 ? (c.sp === 'wind' ? Math.sin(T * 1.9) * 0.6 : c.sp === 'fog' ? Math.sin(T * 0.9) * 0.45 : 0) : 0;
+  const a = Math.atan2(tx - c.x, tz - c.z) + weave, w = waterDepth(c.x, c.z), sp = S.speed(c) * mul * (calm ? STRIDE[c.sp](T) : 1) * (w > 0.3 && !DEF[c.sp].hover ? (c.sp === 'water' ? 1.2 : 0.55) : 1) * (S.nav.path[cellOf(c.x, c.z)] ? 1.18 : 1);
+  const ax = Math.sin(a) * sp, az = Math.cos(a) * sp; const grip = damp(calm && c.sp === 'water' ? 4 : calm && DEF[c.sp].hover ? 3.6 : 8, dt); c.vx += (ax - c.vx) * grip; c.vz += (az - c.vz) * grip;
   move(S, c, dt); c.yaw += angDiff(c.yaw, a) * damp(10, dt);
   // Unreachable: give up politely instead of walking on the spot.
   if (c.path.length && c.pi >= c.path.length && d < 2.2 && c.repath < 1) return true;
@@ -58,7 +62,7 @@ function move(S: Sim, c: Creature, dt: number) {
 export function halt(c: Creature, dt: number) { const k = damp(12, dt); c.vx -= c.vx * k; c.vz -= c.vz * k; }
 export const face = (c: Creature, x: number, z: number, dt: number) => { c.yaw += angDiff(c.yaw, Math.atan2(x - c.x, z - c.z)) * damp(8, dt); };
 export function setAnim(c: Creature, a: string, f = 'neutral') { if (c.anim !== a) { c.anim = a; c.animT = 0; } c.face = f; }
-const act = (c: Creature, k: ActKind, dur: number, o: Partial<Act> = {}) => { c.act = { k, t: 0, dur, ...o }; c.path = []; };
+export const act = (c: Creature, k: ActKind, dur: number, o: Partial<Act> = {}) => { c.act = { k, t: 0, dur, ...o }; c.path = []; };
 const idle = (S: Sim, c: Creature, d = 1) => act(c, 'idle', d + S.rng.next() * d);
 
 const free = (o: Creature) => o.st === 'free' && !o.busy && o.alt < 0.1 && ['idle', 'wander', 'sit', 'inspect', 'tidy'].includes(o.act.k);
@@ -84,6 +88,7 @@ export function updateCreature(S: Sim, c: Creature, dt: number) {
   c.grief = missing ? Math.max(c.grief, 1) : Math.max(0, c.grief - dt * 0.05);
   if (s.phase !== 'night' || s.raid.peaceful) { c.hp = Math.min(S.maxHp(c), c.hp + S.maxHp(c) * dt * (c.act.k === 'sleep' || c.act.k === 'bathe' ? 0.012 : 0.004)); }
 
+  if (c.alt < 0 && c.act.k !== 'burrow') c.alt = Math.min(0, c.alt + dt * 6);
   if (c.stun > 0) { halt(c, dt); setAnim(c, 'hurt', 'dizzy'); return; }
   // Out on a rescue and badly hurt: turn back while there is still time.
   if (c.busy === 'rescue' && c.act.k === 'rescue' && c.hp < S.maxHp(c) * 0.3) { S.say(c, 'sweat'); act(c, 'home', 90); }
@@ -94,17 +99,17 @@ export function updateCreature(S: Sim, c: Creature, dt: number) {
 }
 
 function separate(S: Sim, c: Creature, dt: number) {
-  if (c.alt > 0.2) return; const ra = 0.5 + DEF[c.sp].mass * 0.13; const close = ['cuddle', 'cozy', 'warm', 'comfort', 'sleep', 'partner'].includes(c.act.k);
+  if (c.alt > 0.2 || c.alt < -0.5) return; const ra = 0.5 + DEF[c.sp].mass * 0.13; const close = ['cuddle', 'cozy', 'warm', 'comfort', 'sleep', 'partner'].includes(c.act.k);
   for (const o of S.s.creatures) { if (o === c || o.alt > 0.2 || o.st === 'held' || o.st === 'caged') continue; const dx = c.x - o.x, dz = c.z - o.z, d = Math.hypot(dx, dz), r = (ra + 0.5 + DEF[o.sp].mass * 0.13) * (close ? 0.86 : 1); if (d < r && d > 1e-3) { const p = ((r - d) / d) * dt * 3.2 * (DEF[o.sp].mass / (DEF[o.sp].mass + DEF[c.sp].mass)) * 2; const nx = c.x + dx * p, nz = c.z + dz * p; if (S.nav.walkable(nx, nz)) { c.x = nx; c.z = nz; } } }
   const hr = Math.hypot(c.x, c.z); if (hr < 2.5 && hr > 0.01) { c.x += (c.x / hr) * dt * 3; c.z += (c.z / hr) * dt * 3; }
 }
 
 /* ---------- places ---------- */
-function around(S: Sim, x: number, z: number, r0: number, r1: number): { x: number; z: number } {
+export function around(S: Sim, x: number, z: number, r0: number, r1: number): { x: number; z: number } {
   for (let i = 0; i < 14; i++) { const a = S.rng.next() * TAU, r = S.rng.range(r0, r1), px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r; if (S.nav.walkable(px, pz) && waterDepth(px, pz) < 0.2) return { x: px, z: pz }; }
   const c = S.nav.nearest(x, z); return c === null ? { x: 0, z: 4 } : { x: cellX(c), z: cellZ(c) };
 }
-const decorNear = (S: Sim, k: string, x: number, z: number) => S.s.decor.filter((d) => d.k === k).map((d) => ({ x: d.cx * 2 + 1 - HALF, z: d.cz * 2 + 1 - HALF, id: d.id })).sort((a, b) => dist2(a.x, a.z, x, z) - dist2(b.x, b.z, x, z))[0];
+export const decorNear = (S: Sim, k: string, x: number, z: number) => S.s.decor.filter((d) => d.k === k).map((d) => ({ x: d.cx * 2 + 1 - HALF, z: d.cz * 2 + 1 - HALF, id: d.id })).sort((a, b) => dist2(a.x, a.z, x, z) - dist2(b.x, b.z, x, z))[0];
 function bank(S: Sim) { const p = streamLine.filter(([, v]) => v > -22 && v < 26); const [u, v] = S.rng.pick(p), [x, z] = toXZ(u - 3.4, v); return S.nav.walkable(x, z) ? { x, z } : around(S, x, z, 0, 3); }
 function dry(S: Sim, c: Creature) {
   const m = decorNear(S, 'mushroom', c.x, c.z); if (m) return { x: m.x + 0.75, z: m.z + 0.75 };
@@ -157,7 +162,7 @@ function choose(S: Sim, c: Creature) {
   if (c.sp === 'storm' && roof.length) o.push([() => act(c, 'roof', 24 + r.next() * 14, { id: r.pick(roof).id, stage: 0 }), S.raining ? 6 : 3]);
   if (c.sp === 'fog') { const h = s.buildings.filter((b) => b.built >= 1 && BUILDS[b.k].size > 1 && b.k !== 'pond' && b.k !== 'garden'); const w = S.home.find((q) => q !== c && q.st === 'free'); if (h.length) o.push([() => { const b = r.pick(h); act(c, 'lurk', 16, { ...S.spotBy(b, 2.4), who: w?.id }); }, 3]); }
   if (c.traits.includes('curious') || c.sp === 'fire') o.push([() => { const d = s.decor.length && r.chance(0.6) ? r.pick(s.decor) : null; act(c, 'inspect', 9, d ? { x: d.cx * 2 + 2.1 - HALF, z: d.cz * 2 + 1.6 - HALF } : around(S, 0, 0, 3.2, 4)); }, 1.1]);
-  if (c.sp === 'magma' && r.chance(0.5)) o.push([() => act(c, 'sit', 10), 1.4]);
+  habits(S, c, calm, o);
   r.weighted(o)();
 }
 const mournSpot = (S: Sim) => { const a = Math.atan2(OUTPOST[1], OUTPOST[0]), r = Math.min(S.light * 0.7, 11); return around(S, Math.cos(a) * r, Math.sin(a) * r, 0, 2); };
@@ -226,11 +231,11 @@ function run(S: Sim, c: Creature, dt: number) {
     case 'visit': { const w = q.who !== undefined ? S.creature(q.who) : null; if (c.st === 'free' && w) { setAnim(c, 'idle', 'happy'); if (go(S, c, w.x, w.z, 0.9, dt, 2.2)) { face(c, w.x, w.z, dt); setAnim(c, 'cheer', 'joy'); } } return; }
     case 'partner': return partner(S, c, dt);
     case 'intro': return intro(S, c, dt);
-    default: return duo(S, c, dt);
+    default: if (!habit(S, c, dt)) duo(S, c, dt); return;
   }
 }
-function endAct(S: Sim, c: Creature) { if (c.act.k === 'idle' || S.rng.chance(0.55)) choose(S, c); else idle(S, c, 0.8); }
-const tick = (q: Act, dt: number, every: number) => Math.floor(q.t / every) !== Math.floor((q.t - dt) / every);
+export function endAct(S: Sim, c: Creature) { if (c.act.k === 'idle' || S.rng.chance(0.55)) choose(S, c); else idle(S, c, 0.8); }
+export const tick = (q: Act, dt: number, every: number) => Math.floor(q.t / every) !== Math.floor((q.t - dt) / every);
 const zz = (S: Sim, c: Creature) => { if (!c.emote && S.rng.chance(0.02)) S.say(c, 'zzz', 2.6); };
 function nearestThreatDir(S: Sim, c: Creature) { const h = S.s.humans.filter((q) => q.st !== 'guard' && q.st !== 'gone').sort((a, b) => dist2(a.x, a.z, c.x, c.z) - dist2(b.x, b.z, c.x, c.z))[0]; if (h && dist2(h.x, h.z, c.x, c.z) < 30) return h; const d = S.s.raid.dirs[c.id % Math.max(1, S.s.raid.dirs.length)] ?? 'west', [x, z] = d === 'west' ? toXZ(-50, -5) : d === 'east' ? toXZ(50, 4) : toXZ(-10, -52); return { x, z }; }
 

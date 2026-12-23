@@ -17,6 +17,8 @@ import { Sky } from './sky';
 import { Rig } from './camera';
 import { Fx, makeRing, shapeRing } from './fx';
 import { SH, Tags } from './particles';
+import { Elements, SK } from './elements';
+import { Presence } from './presence';
 import { CreatureView, type Anim } from './creature';
 import { HumanView, type HAnim } from './human';
 import type { Mood } from './face';
@@ -38,10 +40,10 @@ interface Track { px: number; pz: number; pa: number; seen: number }
 interface CV extends Track { v: CreatureView; alpha: number; steps: number }
 interface HV extends Track { v: HumanView; alpha: number }
 interface BV { b: Building; g: THREE.Group; key: string; body: THREE.Mesh; scaf?: THREE.Mesh; door?: THREE.Group; open: number; pop: number; shake: number; smoke: number }
-const tmp = new THREE.Vector3();
+const tmp = new THREE.Vector3(), tmpUp = new THREE.Vector3();
 
 export class World {
-  r: THREE.WebGLRenderer; scene = new THREE.Scene(); rig = new Rig(); sky = new Sky(); fx: Fx; flora: Flora; post = new Post(); drift: Drift; sun = new THREE.DirectionalLight(0xffffff, 1); tags = new Tags();
+  r: THREE.WebGLRenderer; scene = new THREE.Scene(); rig = new Rig(); sky = new Sky(); fx: Fx; flora: Flora; post = new Post(); drift: Drift; el = new Elements(); presence: Presence; sun = new THREE.DirectionalLight(0xffffff, 1); tags = new Tags();
   private cs = new Map<number, CV>(); private hs = new Map<number, HV>(); private bs = new Map<number, BV>(); private ds = new Map<number, THREE.Mesh>(); private shots = new Map<number, { o: THREE.Mesh; px: number; py: number; pz: number; k: string; acc: number }>();
   private bags = new Map<number, THREE.Mesh>(); private cages = new Map<string, { o: THREE.Mesh; px: number; pz: number; s: number }>(); private wagons: { g: THREE.Group; wheels: THREE.Mesh[]; px: number; pz: number }[] = [];
   private leaf = makeLeafAtlas(); private mat: THREE.ShaderMaterial; private low: THREE.ShaderMaterial; private depth = paintDepth(this.leaf); private bg = backdrop(); private heart = new THREE.Group(); private crystal?: THREE.Mesh; private heartKey = ''; private ball?: THREE.Mesh; private ballP = { x: 0, y: 0, z: 0 };
@@ -52,7 +54,7 @@ export class World {
   constructor(canvas: HTMLCanvasElement, public q: Quality) {
     this.quality = q; this.r = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', alpha: false }); this.r.outputColorSpace = THREE.LinearSRGBColorSpace; this.r.shadowMap.enabled = true; this.r.shadowMap.type = THREE.PCFShadowMap; this.r.info.autoReset = true;
     makeBrushTexture(); makeDetailTexture(); this.mat = paint({ double: true, leaf: this.leaf, sway: true, see: true }); this.low = paint({ double: true, leaf: this.leaf, sway: true }); this.ghostMat = paint({ double: true, leaf: this.leaf, actor: true }); this.ghostMat.uniforms.uFade.value = 0.72;
-    const S = this.scene, land = terrain(); land.renderOrder = 2; this.drift = new Drift(floorAt); S.add(this.bg, land, water(), bridge(), islands(this.leaf), this.drift.group); this.flora = new Flora(this.leaf); S.add(this.flora.group); this.fx = new Fx(q.particles); S.add(this.fx.group, this.tags.mesh, this.heart, this.select, this.focusRing, this.aimR, this.aimD); (this.aimR.material as THREE.ShaderMaterial).uniforms.uA.value = 0.5; this.select.visible = this.focusRing.visible = false;
+    const S = this.scene, land = terrain(); land.renderOrder = 2; this.drift = new Drift(floorAt); S.add(this.bg, land, water(), bridge(), islands(this.leaf), this.drift.group); this.flora = new Flora(this.leaf); S.add(this.flora.group); this.fx = new Fx(q.particles); this.fx.el = this.el; this.presence = new Presence(this.el, this.fx, S); S.add(this.fx.group, this.el.group, this.tags.mesh, this.heart, this.select, this.focusRing, this.aimR, this.aimD); (this.aimR.material as THREE.ShaderMaterial).uniforms.uA.value = 0.5; this.select.visible = this.focusRing.visible = false;
     this.sun.castShadow = true; this.sun.shadow.mapSize.set(q.shadow, q.shadow); this.sun.shadow.bias = -0.0008; this.sun.shadow.normalBias = 0.05; this.sun.shadow.radius = 2.2; S.add(this.sun, this.sun.target);
     for (const p of POIS) { const m = this.mesh(this.geo('poi-' + p.id, () => landmark(p.id)), this.scene, true); m.position.set(p.x, floorAt(p.x, p.z), p.z); m.rotation.y = 0.4; this.poiM.set(p.id, m); }
     this.camp(); this.rain = this.makeRain(); S.add(this.rain);
@@ -84,7 +86,7 @@ export class World {
     const s = S.s; for (const c of s.creatures) { const v = this.cs.get(c.id); if (v) { v.px = c.x; v.pz = c.z; v.pa = c.alt; } } for (const h of s.humans) { const v = this.hs.get(h.id); if (v) { v.px = h.x; v.pz = h.z; } } for (const q of s.shots) { const v = this.shots.get(q.id); if (v) { v.px = q.x; v.py = q.y; v.pz = q.z; } }
     for (const g of s.cages) { const v = this.cages.get('g' + g.id); if (v) { v.px = g.x; v.pz = g.z; } } s.wagons.forEach((w, i) => { const v = this.wagons[i]; if (v) { v.px = w.x; v.pz = w.z; } }); if (s.ball) this.ballP = { x: s.ball.x, y: s.ball.y, z: s.ball.z };
   }
-  reset() { this.sky.cur = null; for (const v of this.cs.values()) v.v.dispose(); for (const v of this.hs.values()) v.v.dispose(); this.cs.clear(); this.hs.clear(); for (const v of this.bs.values()) v.g.removeFromParent(); this.bs.clear(); for (const m of this.ds.values()) m.removeFromParent(); this.ds.clear(); this.layoutKey = ''; for (const q of this.shots.values()) q.o.removeFromParent(); this.shots.clear(); for (const m of this.bags.values()) m.removeFromParent(); this.bags.clear(); for (const m of this.cages.values()) m.o.removeFromParent(); this.cages.clear(); this.ball?.removeFromParent(); this.ball = undefined; this.nodeKey = []; for (const w of this.wagons) w.g.removeFromParent(); this.wagons = []; this.heartKey = ''; }
+  reset() { this.sky.cur = null; this.presence.clear(); for (const v of this.cs.values()) v.v.dispose(); for (const v of this.hs.values()) v.v.dispose(); this.cs.clear(); this.hs.clear(); for (const v of this.bs.values()) v.g.removeFromParent(); this.bs.clear(); for (const m of this.ds.values()) m.removeFromParent(); this.ds.clear(); this.layoutKey = ''; for (const q of this.shots.values()) q.o.removeFromParent(); this.shots.clear(); for (const m of this.bags.values()) m.removeFromParent(); this.bags.clear(); for (const m of this.cages.values()) m.o.removeFromParent(); this.cages.clear(); this.ball?.removeFromParent(); this.ball = undefined; this.nodeKey = []; for (const w of this.wagons) w.g.removeFromParent(); this.wagons = []; this.heartKey = ''; }
 
   events(ev: SimEvent[]) { for (const e of ev) { if (e.e === 'fx') this.fx.event(e); else if (e.e === 'hit') { if (e.human) this.hs.get(e.id)?.v.hit(); else this.cs.get(e.id)?.v.hit(); } } }
 
@@ -93,7 +95,7 @@ export class World {
     const s = S.s, a = clamp(S.alpha), U_ = U; this.time += dt; this.frame++; U_.uTime.value = this.time; this.fx.lights.length = 0; this.sky.update(this.skyAs ?? s, S.raining, dt); U_.uHeart.value.set(0, 0, S.light, 1); groundU.uGrid.value += (this.grid - groundU.uGrid.value) * damp(8, dt);
     this.rig.shake = Math.max(this.rig.shake, this.fx.shake); this.fx.shake = 0; this.rig.update(dt); const cam = this.rig.cam; this.fx.right.setFromMatrixColumn(cam.matrixWorld, 0); this.fx.fwd.set(Math.sin(this.rig.yaw), 0, Math.cos(this.rig.yaw));
     const bgU = (this.bg.material as THREE.ShaderMaterial).uniforms; bgU.uTop.value.copy(this.sky.top); bgU.uAurora.value = this.sky.aurora; bgU.uAsp.value = this.rig.w / this.rig.h; bgU.uOff.value.set((this.rig.x * Math.cos(this.rig.yaw) - this.rig.z * Math.sin(this.rig.yaw)) * 0.006, -(this.rig.x * Math.sin(this.rig.yaw) + this.rig.z * Math.cos(this.rig.yaw)) * 0.004);
-    this.tags.begin(); this.layout(S, dt); this.creatures(S, a, simDt, dt); this.humans(S, a, simDt); this.things(S, a, dt); this.fx.zones(s.zones, simDt || 1e-6); this.ambient(S, dt); this.fx.update(simDt > 0 ? Math.min(simDt, 0.08) : dt * 0.15); this.tags.end(); this.lamps(S); this.markers(S, dt);
+    this.presence.begin(this.fx.right, tmpUp.setFromMatrixColumn(cam.matrixWorld, 1)); this.tags.begin(); this.layout(S, dt); this.creatures(S, a, simDt, dt); this.humans(S, a, simDt); this.things(S, a, dt); this.fx.zones(s.zones, simDt || 1e-6); this.ambient(S, dt); this.fx.update(simDt > 0 ? Math.min(simDt, 0.08) : dt * 0.15); this.tags.end(); this.el.end(this.rig.x, this.rig.z, Math.min(simDt, 0.08)); this.lamps(S); this.markers(S, dt);
     const ex = this.rig.extents(); this.flora.cull(this.rig.x, this.rig.z, this.rig.yaw, ex.w, ex.h, this.quality.grass * clamp(1.5 - this.rig.size / 60, 0.45, 1));
     this.drift.update(this.rig.x, this.rig.z, floorAt(clamp(this.rig.x, -HALF, HALF), clamp(this.rig.z, -HALF, HALF)), Math.max(ex.w, ex.h) + 2, dt, this.time, S.raining, this.quality.grass);
     // Shadow frustum follows the view and snaps to its own texels, so edges do not crawl.
@@ -104,9 +106,10 @@ export class World {
 
   private creatures(S: Sim, a: number, simDt: number, dt: number) {
     const s = S.s, live = new Set<number>(); let f = 0; U.uFocus.value.forEach((v) => v.set(0, 0, -9999));
+    const metal: { x: number; y: number; z: number }[] = s.creatures.some((c) => c.sp === 'storm') ? [...s.decor.filter((d) => d.k === 'lantern').map((d) => { const x = d.cx * 2 + 1.4 - HALF, z = d.cz * 2 + 1 - HALF; return { x, y: floorAt(x, z) + 1.6, z }; }), { x: 0, y: floorAt(0, 0) + 2.6, z: 0 }] : [];
     for (const c of s.creatures) {
       live.add(c.id); let v = this.cs.get(c.id); if (!v) { const cv = new CreatureView(c.sp, c.hue); cv.size = c.size; this.scene.add(cv.root); v = { v: cv, px: c.x, pz: c.z, pa: c.alt, alpha: c.st === 'wild' ? 0 : 1, steps: 0, seen: 0 }; const me = v; cv.onStep = (heavy, side) => this.step(c, me, heavy, side); this.cs.set(c.id, v); }
-      const x = v.px + (c.x - v.px) * a, z = v.pz + (c.z - v.pz) * a, alt = v.pa + (c.alt - v.pa) * a, g = floorAt(x, z), y = g + alt; const wd = waterDepth(x, z), float = DEF[c.sp].hover ? Math.max(0, wd) : c.sp === 'water' && wd > 0.4 ? wd - 0.42 : 0;
+      const x = v.px + (c.x - v.px) * a, z = v.pz + (c.z - v.pz) * a, alt = v.pa + (c.alt - v.pa) * a, g = floorAt(x, z), y = g + alt; const wd = alt < -0.4 ? 0 : waterDepth(x, z), float = DEF[c.sp].hover ? Math.max(0, wd) : c.sp === 'water' && wd > 0.4 ? wd - 0.42 : 0;
       const al = c.st === 'wild' ? clamp(0.25 + c.trust * 1.1, 0.3, 1) : 1; v.alpha += (al - v.alpha) * damp(2, dt);
       v.v.update({ x, y: y + float, z, yaw: c.yaw, anim: c.anim as Anim, animT: c.animT, mood: c.face as Mood, look: c.look, level: c.level, wet: c.wet, alpha: v.alpha, dissolve: c.dissolve }, Math.max(simDt, 1e-4)); this.carry(v.v, c.carry);
       const H = v.v.def.height * v.v.def.scale * c.size * (1 + c.level * 0.008);
@@ -115,33 +118,26 @@ export class World {
       const m = S.maxHp(c); if (c.st === 'free' && (c.hurtT > 0 || (S.underAttack && c.hp < m * 0.985) || (c.busy === 'rescue' && c.hp < m * 0.98))) this.tags.bar(x, y + H + 0.18, z, 0.5, c.hp / m, 0);
       if (c.st === 'down') { const b = c.act.n ?? 0; if (b > 0) this.tags.bar(x, y + H + 0.5, z, 0.6, b / 5, 1); }
       this.aura(c, x, y, z, H, simDt);
+      this.presence.update({ c, v: v.v, x, y: y + float, z, H, dt: Math.min(simDt, 0.08), t: this.time, raining: S.raining, battle: this.battle, fly: Math.hypot(x - this.rig.x, z - this.rig.z) < this.rig.size * 1.25 + 3 && !(this.title && c.st === 'wild'), metal });
     }
-    for (const [id, v] of this.cs) if (!live.has(id)) { v.v.dispose(); this.cs.delete(id); }
+    for (const [id, v] of this.cs) if (!live.has(id)) { v.v.dispose(); this.presence.forget(id); this.cs.delete(id); }
   }
   view(id: number) { return this.cs.get(id)?.v; }
   private step(c: Creature, v: CV, heavy: number, side: number) {
-    const p = v.v.root.position, w = waterDepth(p.x, p.z); if (Math.hypot(p.x - this.rig.x, p.z - this.rig.z) > this.rig.size) return; const s = Math.sin(c.yaw), k = Math.cos(c.yaw), x = p.x + k * 0.22 * side, z = p.z - s * 0.22 * side, y = floorAt(x, z) + 0.05;
+    const p = v.v.root.position, w = waterDepth(p.x, p.z); if (Math.hypot(p.x - this.rig.x, p.z - this.rig.z) > this.rig.size * 1.1 || c.alt < -0.4) return; const s = Math.sin(c.yaw), k = Math.cos(c.yaw), x = p.x + k * 0.22 * side, z = p.z - s * 0.22 * side, y = floorAt(x, z) + 0.05;
     if (w > 0.12) { this.fx.burst(4, x, -0.2, z, { sh: SH.drop, c: [0.8, 0.98, 1], s0: 0.08, up: 1.6, g: 9, sp: 0.9, life: 0.4 }); return; }
-    if (c.sp === 'magma') this.fx.p.add({ x, y: y + 0.02, z, life: 2.6, s0: 0.17, s1: 0.1, c: [1, 0.72, 0.28], c1: [0.8, 0.2, 0.25], lit: 0, add: 0.4, a: 0.9 });
-    if (heavy > 0.5 && c.sp !== 'water') this.fx.burst(3, x, y, z, { cs: [[0.91, 0.84, 0.87]], s0: 0.12, s1: 0.34, sp: 0.8, up: 0.5, drag: 3, life: 0.6, a: 0.55 });
-    if (c.sp === 'water' && v.steps++ % 2) this.fx.burst(2, x, y, z, { sh: SH.drop, c: [0.7, 0.95, 1], s0: 0.06, up: 1.2, g: 8, sp: 0.7, life: 0.35 }); if (U.uWet.value > 0.4 && v.steps++ % 3 === 0) this.fx.burst(3, x, y, z, { sh: SH.drop, c: [0.8, 0.95, 1], s0: 0.06, up: 1.4, g: 8, sp: 0.8, life: 0.35 });
+    if (c.st === 'free' || c.st === 'wild') this.presence.step({ c, x: p.x, z: p.z }, side || (v.steps % 2 ? 1 : -1), v.v.speed); v.steps++; if (U.uWet.value > 0.4 && v.steps % 3 === 0) this.fx.burst(3, x, y, z, { sh: SH.drop, c: [0.8, 0.95, 1], s0: 0.06, up: 1.4, g: 8, sp: 0.8, life: 0.35 }); void heavy;
   }
   private carryG = new Map<string, THREE.BufferGeometry>();
   private carry(v: CreatureView, r: string | null) { const cur = v.carrySlot.userData.r as string | null | undefined; if ((cur ?? null) === r) return; v.carrySlot.userData.r = r; v.carrySlot.clear(); if (!r) return; let g = this.carryG.get(r); if (!g) { const b = new Builder(3); if (r === 'wood') for (const [y, z] of [[0.1, -0.1], [0.1, 0.12], [0.28, 0]] as const) b.tube([[-0.42, y, z], [0.42, y, z]], [0.1, 0.095], '#a87456', { sides: 7, cap: '#f0cfa0' }); else if (r === 'stone') b.rock([0, 0.2, 0], [0.32, 0.27, 0.28], '#c9c4e2', { planes: 10, detail: 2, top: '#f2effc' }); else { for (const [x, y, z] of [[-0.12, 0.12, 0], [0.12, 0.12, 0.03], [0, 0.12, -0.14], [0, 0.28, 0]] as const) b.blob([x, y, z], [0.13, 0.13, 0.13], '#ff5f96', { detail: 2, lump: 0.02, glow: 0.1 }); b.sweep({ spine: [[0.05, 0.38, 0], [0.16, 0.48, 0], [0.3, 0.45, 0]], width: () => 0.09, thick: () => 0.02, color: () => hex('#8fd45a') as [number, number, number], steps: 4 }); } this.carryG.set(r, (g = b.build())); } const m = new THREE.Mesh(g, this.mat); m.castShadow = true; v.carrySlot.add(m); }
-  /** Small constant tells: Fire smokes, Storm crackles, Magma breathes, and joy leaves petals. */
+  /** Feelings that show from outside, on top of whatever its element is doing (presence.ts). */
   private aura(c: Creature, x: number, y: number, z: number, H: number, dt: number) {
-    if (dt <= 0 || Math.hypot(x - this.rig.x, z - this.rig.z) > this.rig.size * 0.9) return; const r = Math.random, hit = (rate: number) => r() < rate * dt, P = this.fx.p;
+    if (dt <= 0 || Math.hypot(x - this.rig.x, z - this.rig.z) > this.rig.size * 0.9) return; const r = Math.random, hit = (rate: number) => r() < rate * dt, P = this.fx.p, col = hex(DEF[c.sp].color) as [number, number, number];
     if (c.st === 'down') { if (hit(3)) P.add({ x: x + (r() - 0.5) * 0.6, y: y + H, z, vy: 0.2, life: 0.9, s0: 0.12, s1: 0.04, c: [1, 0.9, 0.5], sh: SH.spark, lit: 0, add: 0.4 }); return; } if (c.st === 'caged' || c.st === 'held') return;
-    if (c.sp === 'fire' && hit(S_wet(c) ? 5 : 2.4)) P.add({ x, y: y + H * 0.95, z, vy: 0.9, life: 0.9, s0: 0.05, s1: 0.02, c: c.wet > 0.5 ? [1, 1, 1] : [1, 0.75, 0.3], sh: c.wet > 0.5 ? SH.puff : SH.dot, lit: c.wet > 0.5 ? 1 : 0, add: c.wet > 0.5 ? 0 : 0.7, sway: 0.4 });
-    if (c.sp === 'magma' && hit(1.4)) P.add({ x, y: y + H, z, vy: 0.6, life: 1.6, s0: 0.12, s1: 0.4, c: [0.6, 0.5, 0.62], a: 0.45, sway: 0.25 });
-    if (c.sp === 'storm' && hit(c.mood < 40 ? 0.8 : 0.3)) P.add({ x: x + (r() - 0.5) * 0.7, y: y + H * 0.9, z, vy: 0.3, life: 0.3, s0: 0.17, s1: 0.03, c: [1, 0.95, 0.55], sh: SH.spark, lit: 0, add: 0.6 });
-    if (c.sp === 'fog' && hit(3)) P.add({ x: x + (r() - 0.5) * 0.7, y: y + 0.15 + r() * 0.5, z: z + (r() - 0.5) * 0.5, vy: 0.08, life: 1.6, s0: 0.2, s1: 0.5, c: [0.86, 1, 0.96], a: 0.32 });
-    if (c.sp === 'nature' && hit(0.5)) P.add({ x, y: y + H, z, vy: 0.4, g: 0.5, life: 1.8, s0: 0.07, c: [1, 0.7, 0.85], sh: SH.petal, vr: 2, sway: 0.5 });
-    if (c.sp === 'water' && hit(0.7)) P.add({ x: x + (r() - 0.5) * 0.5, y: y + H * 0.7, z, vy: 0.5, life: 1, s0: 0.05, c: [0.8, 0.98, 1], sh: SH.ring, a: 0.8, sway: 0.2 });
-    if (c.st === 'wild' && c.trust < 0.3 && hit(2.4)) P.add({ x, y: y + H * 0.6, z, life: 0.9, s0: 0.5, s1: 0.8, c: hex(DEF[c.sp].color) as [number, number, number], sh: SH.dot, lit: 0, add: 0.9, a: 0.35 });
+    if (c.st === 'wild' && c.trust < 0.3 && hit(2.4)) P.add({ x, y: y + H * 0.6, z, life: 0.9, s0: 0.5, s1: 0.8, c: col, sh: SH.dot, lit: 0, add: 0.9, a: 0.35 });
     if (c.anim === 'love' && hit(4)) P.add({ x: x + (r() - 0.5) * 0.5, y: y + H, z, vy: 0.8, life: 1.1, s0: 0.08, s1: 0.13, c: [1, 0.45, 0.65], sh: SH.heart, sway: 0.3 });
     if (c.anim === 'cheer' && c.act.k === 'cheer' && hit(3)) P.add({ x: x + (r() - 0.5) * 0.7, y: y + H * 0.8, z, vy: 1.6, g: 2, life: 1.2, s0: 0.09, c: ([[1, 0.6, 0.85], [1, 0.85, 0.4], [0.6, 0.9, 1]] as [number, number, number][])[Math.floor(r() * 3)], sh: SH.petal, vr: 5 });
-    if (c.charge >= 1 && c.level >= 5 && (c.busy === 'rescue' || this.battle) && hit(7)) P.add({ x: x + (r() - 0.5) * 0.9, y: y + r() * H, z: z + (r() - 0.5) * 0.6, vy: 1.6, life: 0.7, s0: 0.1, s1: 0.02, c: hex(DEF[c.sp].color) as [number, number, number], sh: SH.spark, lit: 0, add: 0.6 });
+    if (c.charge >= 1 && c.level >= 5 && (c.busy === 'rescue' || this.battle) && hit(7)) P.add({ x: x + (r() - 0.5) * 0.9, y: y + r() * H, z: z + (r() - 0.5) * 0.6, vy: 1.6, life: 0.7, s0: 0.1, s1: 0.02, c: col, sh: SH.spark, lit: 0, add: 0.6 });
   }
   battle = false; private pondM?: THREE.ShaderMaterial;
 
@@ -154,7 +150,11 @@ export class World {
       v.v.update({ x, y: body ? body.y : g, z, yaw: h.yaw, anim: h.anim as HAnim, animT: h.animT, alpha: v.alpha, quat: body ? { x: body.q[0], y: body.q[1], z: body.q[2], w: body.q[3] } : null }, Math.max(simDt, 1e-4));
       const top = h.kind === 'warden' ? 4.4 : 2.15, y = body ? body.y : g; if (h.st !== 'flee' && h.st !== 'gone' && (h.hp < h.max - 0.5 || h.kind === 'warden') && h.st !== 'leave') this.tags.bar(x, y + top, z, h.kind === 'warden' ? 1.4 : 0.42, h.hp / h.max, h.kind === 'warden' ? 3 : 1);
       if (h.blind > 0) this.tags.emote('question', x, y + top + 0.1, z, 0.42, 1); else if (h.stun > 0.3) this.tags.emote('dizzy', x, y + top + 0.1, z, 0.42, 1);
-      if (simDt > 0) { if (h.burn > 0 && Math.random() < simDt * 12) this.fx.p.add({ x: x + (Math.random() - 0.5) * 0.4, y: y + 0.4 + Math.random(), z, vy: 1.4, life: 0.4, s0: 0.2, s1: 0.04, c: [1, 0.8, 0.3], c1: [1, 0.3, 0.3], sh: SH.flame, lit: 0, add: 0.3 }); if (h.st === 'flee' && Math.random() < simDt * 5) this.fx.p.add({ x, y: y + 0.1, z, vy: 0.6, life: 0.6, s0: 0.14, s1: 0.4, c: [0.93, 0.87, 0.9], a: 0.6 }); if (h.wet > 0 && Math.random() < simDt * 4) this.fx.p.add({ x: x + (Math.random() - 0.5) * 0.5, y: y + 1.2, z, vy: -0.6, g: 5, life: 0.5, s0: 0.06, c: [0.7, 0.95, 1], sh: SH.drop }); if (h.root > 0.2 && Math.random() < simDt * 3) this.fx.p.add({ x, y: y + 0.2, z, vy: 0.9, life: 0.7, s0: 0.09, c: [0.7, 0.9, 0.4], sh: SH.leaf, vr: 4 }); }
+      // What has been done to them stays on them, so you can see what they would react with.
+      const sh = this.el.sheets, big = h.kind === 'warden' ? 1.9 : 1, T = this.time + h.id; if (h.burn > 0) for (let i = 0; i < 3; i++) sh.add({ k: SK.flame, x: x + Math.sin(i * 2.1 + h.id) * 0.26 * big, y: y + (0.15 + i * 0.5) * big, z: z + Math.cos(i * 2.1) * 0.2, w: 0.26 * big, h: 0.8 * big * Math.min(1, h.burn * 2), c: [1, 0.88, 0.5], c2: [1, 0.33, 0.15], seed: i * 0.3 + h.id * 0.13, near: 0.5 });
+      if (h.wet > 0) for (let i = 0; i < 4; i++) { const f = (T * 0.55 + i * 0.25) % 1, q = i * 1.6 + h.id; sh.add({ k: SK.drop, x: x + Math.cos(q) * 0.42 * big, y: y + (1.6 - f * 1.4) * big, z: z + Math.sin(q) * 0.3 * big, w: 0.085 * big, h: 0.11 * big, c: [0.5, 0.93, 0.98], c2: [0.08, 0.42, 0.66], seed: i * 0.2, near: 0.5, a: Math.min(1, h.wet) * (1 - f * f) }); }
+      if (h.stun > 0.05) for (let i = 0; i < 2; i++) sh.add({ k: SK.arc, x: x + (i - 0.5) * 0.5 * big, y: y + 0.1, z, w: 0.22 * big, h: 1.5 * big, c: [1, 0.93, 0.5], seed: i * 0.4 + h.id * 0.1, near: 0.6, rot: (i - 0.5) * 0.3 }); if (h.root > 0.1 && simDt > 0 && Math.random() < simDt * 3) this.el.growth.sprout(Math.random() < 0.5 ? 'clover' : 'bell', x + (Math.random() - 0.5) * 0.8, z + (Math.random() - 0.5) * 0.8, [1, 0.8, 0.95], { life: 3, s: 1.2 });
+      if (simDt > 0) { if (h.st === 'flee' && Math.random() < simDt * 5) this.fx.p.add({ x, y: y + 0.1, z, vy: 0.6, life: 0.6, s0: 0.14, s1: 0.4, c: [0.93, 0.87, 0.9], a: 0.6 }); if (h.root > 0.2 && Math.random() < simDt * 3) this.fx.p.add({ x, y: y + 0.2, z, vy: 0.9, life: 0.7, s0: 0.09, c: [0.7, 0.9, 0.4], sh: SH.leaf, vr: 4 }); }
     }
     for (const [id, v] of this.hs) if (!live.has(id)) { v.v.dispose(); this.hs.delete(id); }
   }
@@ -292,5 +292,4 @@ export class World {
       const bx = new THREE.Box3().setFromObject(sc), c = bx.getCenter(new THREE.Vector3()), s = bx.getSize(new THREE.Vector3()), half = Math.max(0.5, Math.hypot(s.x, s.z) * 0.37, s.y * 0.52 + s.z * 0.2), cam = new THREE.OrthographicCamera(-half, half, half, -half, 0.1, 80); cam.position.set(c.x + 12, c.y + 15, c.z + 20); cam.lookAt(c); return { cam, half }; });
   }
 }
-const S_wet = (c: Creature) => c.wet > 0.4;
 export { DIRS, spawnAt, smooth };
