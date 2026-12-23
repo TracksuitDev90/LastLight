@@ -1,6 +1,8 @@
 /** One pool of painted dabs for everything small: smoke, petals, sparks, droplets, embers, fireflies. Plus bubbles and bars. */
 import * as THREE from 'three';
 import { Rng, clamp } from '../core/math';
+import { GLYPH } from '../data/glyphs';
+import { DEF, type Species } from '../data/species';
 import { U } from './paint';
 
 export const SH = { puff: 0, dab: 1, spark: 2, leaf: 3, drop: 4, ring: 5, heart: 6, chip: 7, flame: 8, note: 9, dot: 10, petal: 11 } as const;
@@ -51,8 +53,10 @@ export class Particles {
 
 /** Emote bubbles and health bars: constant size on screen, never hidden. */
 export const EMOTES = ['heart', 'question', 'alert', 'zzz', 'tear', 'sweat', 'anger', 'note', 'berry', 'cloud', 'spark', 'dizzy', 'spec'] as const;
+const MARKC = Object.fromEntries(Object.entries(DEF).map(([k, d]) => [k, d.color])) as Record<Species, string>;
+const ELS = ['fire', 'water', 'earth', 'wind', 'nature', 'fog', 'storm', 'magma'] as const;
 function bubbles() {
-  const C = 128, cv = document.createElement('canvas'); cv.width = cv.height = 512; const x = cv.getContext('2d')!, ink = '#3b2559';
+  const C = 128, cv = document.createElement('canvas'); cv.width = 512; cv.height = 1024; const x = cv.getContext('2d')!, ink = '#3b2559';
   EMOTES.forEach((k, i) => {
     x.save(); x.translate((i % 4) * C + 64, Math.floor(i / 4) * C + 60); x.lineJoin = x.lineCap = 'round';
     x.fillStyle = '#fffafe'; x.strokeStyle = ink; x.lineWidth = 5; x.beginPath(); x.ellipse(0, -2, 48, 42, 0, 0.62, 2.35 + 6.283 - 0.0, false); x.beginPath(); x.moveTo(-10, 38); x.bezierCurveTo(-62, 36, -62, -46, 0, -46); x.bezierCurveTo(62, -46, 62, 36, 12, 38); x.lineTo(0, 56); x.closePath(); x.fill(); x.stroke(); x.lineWidth = 6;
@@ -69,19 +73,23 @@ function bubbles() {
     if (k === 'dizzy') { x.strokeStyle = '#8a5fd8'; x.beginPath(); for (let a = 0; a < 14; a += 0.3) x.lineTo(Math.cos(a) * a * 1.9, Math.sin(a) * a * 1.7); x.stroke(); }
     x.restore();
   });
+  // Row five onwards: which element has touched somebody.
+  ELS.forEach((k, i) => { x.save(); x.translate((i % 4) * C + 64, (4 + Math.floor(i / 4)) * C + 64); x.fillStyle = '#fffafe'; x.beginPath(); x.arc(0, 0, 57, 0, 7); x.fill(); x.fillStyle = MARKC[k]; x.beginPath(); x.arc(0, 0, 49, 0, 7); x.fill(); x.scale(2.9, 2.9); x.translate(-12, -12); x.fillStyle = '#fff'; x.strokeStyle = 'rgba(40,14,70,.5)'; x.lineWidth = 1.6; x.lineJoin = 'round'; const g = new Path2D(GLYPH[k]); x.stroke(g); x.fill(g); x.restore(); });
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.NoColorSpace; t.anisotropy = 4; return t;
 }
 export class Tags {
   mesh: THREE.Mesh; private geo = new THREE.InstancedBufferGeometry(); private a: THREE.InstancedBufferAttribute; private b: THREE.InstancedBufferAttribute; private n = 0;
-  constructor(public max = 90) {
+  constructor(public max = 150) {
     this.geo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); this.geo.setIndex([0, 1, 2, 0, 2, 3]); this.a = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4); this.b = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4); this.geo.setAttribute('i0', this.a); this.geo.setAttribute('i1', this.b);
     this.mesh = new THREE.Mesh(this.geo, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: false, uniforms: { ...U, uA: { value: bubbles() } },
       vertexShader: `uniform float uPx; attribute vec4 i0,i1; varying vec2 q; varying vec4 d; void main(){ vec4 m=viewMatrix*vec4(i0.xyz,1.); vec2 e=i1.x<0.?vec2(i0.w,i0.w):vec2(i0.w,max(.075,uPx*3.6)); vec2 p=position.xy; if(i1.x<0.) p.y+=1.; m.xy+=p*e; gl_Position=projectionMatrix*m; q=position.xy; d=i1; d.w=e.x/e.y; }`,
-      fragmentShader: `uniform sampler2D uA; varying vec2 q; varying vec4 d; void main(){ if(d.x<0.){ float c=-d.x-1.; vec2 k=(vec2(mod(c,4.),floor(c/4.))+vec2(q.x,-q.y)*.5+.5)/4.; k.y=1.-k.y; vec4 t=texture2D(uA,k); t.a*=d.z; if(t.a<.02) discard; gl_FragColor=t; return; }
+      fragmentShader: `uniform sampler2D uA; varying vec2 q; varying vec4 d; void main(){ if(d.x<0.){ float c=-d.x-1.; vec2 k=(vec2(mod(c,4.),floor(c/4.))+vec2(q.x,-q.y)*.5+.5)/vec2(4.,8.); k.y=1.-k.y; vec4 t=texture2D(uA,k); t.a*=d.z; if(t.a<.02) discard; gl_FragColor=t; return; }
         vec2 p=vec2(q.x*d.w,q.y); float hw=d.w; vec2 b=abs(p)-vec2(hw-1.,0.); float r=length(max(b,0.))-1.; if(r>0.) discard; vec3 bg=vec3(.16,.10,.28); float f=(p.x+hw)/(2.*hw); vec3 fg=d.y<.5?mix(vec3(1.,.42,.45),mix(vec3(1.,.82,.35),vec3(.52,.92,.55),smoothstep(.35,.75,d.x)),smoothstep(.1,.4,d.x)):d.y<1.5?vec3(.98,.35,.45):d.y<2.5?vec3(1.,.72,.28):vec3(.75,.55,1.); vec3 col=(f<d.x&&r<-.32)?fg:bg; gl_FragColor=vec4(col,d.z*(r<-.32?1.:.8)); }` })); this.mesh.frustumCulled = false; this.mesh.renderOrder = 60;
   }
   begin() { this.n = 0; }
   emote(k: string, x: number, y: number, z: number, s: number, al: number) { const i = EMOTES.indexOf(k as (typeof EMOTES)[number]); if (i < 0) return; this.put(x, y, z, Math.max(s, U.uPx.value * 17), -1 - i, 0, al); }
+  /** What they have been touched by, with the time it has left. */
+  touched(k: Species, x: number, y: number, z: number, s: number, al: number) { this.put(x, y, z, Math.max(s, U.uPx.value * 11), -17 - ELS.indexOf(k), 0, al); }
   bar(x: number, y: number, z: number, w: number, v: number, kind: number, al = 1) { this.put(x, y, z, Math.max(w, U.uPx.value * 15), clamp(v, 0.0001), kind, al); }
   private put(x: number, y: number, z: number, w: number, a: number, b: number, c: number) { if (this.n >= this.max) return; const k = this.n++ * 4; (this.a.array as Float32Array).set([x, y, z, w], k); (this.b.array as Float32Array).set([a, b, c, 0], k); }
   end() { this.geo.instanceCount = this.n; this.mesh.visible = this.n > 0; this.a.needsUpdate = this.b.needsUpdate = true; }

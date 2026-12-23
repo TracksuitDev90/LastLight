@@ -8,6 +8,7 @@ import { cellOf, cellX, cellZ } from './nav';
 import { TUNE, type Sim } from './sim';
 import type { Cage, Creature, Human, Raid, Shot, Wave } from './types';
 import { react, zone, zoneTick, nearestCrowd, type Element } from './reactions';
+import { mark, practise } from './combat';
 import { face, friendsOf, go, halt, postOf, remember, setAnim } from './life';
 
 const alive = (h: Human) => h.st !== 'gone' && h.st !== 'flee';
@@ -48,7 +49,7 @@ export function planRaid(S: Sim): Raid {
   const dirs = [...new Set(waves.map((q) => q.dir))], count = waves.reduce((n, q) => n + Object.values(q.units).reduce((x, y) => x + y, 0), 0);
   return { waves, boss, peaceful: !waves.length, dirs, count };
 }
-export function beginRaid(S: Sim) { const s = S.s; s.raidT = 0; s.victoryT = 0; s.report = S.blankReport(); S.sound('drums'); for (const c of s.creatures) if (c.st === 'free' && !c.busy && c.act.k !== 'goto') { const p = postOf(S, c); if (c.act.k !== 'work' || S.building(c.job ?? -1)?.k !== 'tower') c.act = { k: 'goto', t: 0, dur: 12, x: p.x, z: p.z, n: 2 }; } }
+export function beginRaid(S: Sim) { const s = S.s; practise(S, false); s.raidT = 0; s.victoryT = 0; s.report = S.blankReport(); S.sound('drums'); for (const c of s.creatures) if (c.st === 'free' && !c.busy && c.act.k !== 'goto') { const p = postOf(S, c); if (c.act.k !== 'work' || S.building(c.job ?? -1)?.k !== 'tower') c.act = { k: 'goto', t: 0, dur: 12, x: p.x, z: p.z, n: 2 }; } }
 
 /* ---------- harm ---------- */
 export function shove(S: Sim, h: Human, dx: number, dz: number, f: number, up = 0) {
@@ -56,6 +57,8 @@ export function shove(S: Sim, h: Human, dx: number, dz: number, f: number, up = 
   if ((v > 5.2 || up / m > 3) && h.body === null) { h.body = S.phys.add('human', h.x, floorAt(h.x, h.z) + 1, h.z, (dx / l) * v * 0.95, 2.2 + up / m, (dz / l) * v * 0.95, 0.38); h.bodyT = 0; if (h.st === 'capture') abort(S, h); if (h.st === 'haul') drop(S, h); S.sound('oof', h.x, h.z); }
   else if (h.body !== null) S.phys.push(h.body, (dx / l) * v * 0.3, (up / m) * 0.25, (dz / l) * v * 0.3); else { h.kx += (dx / l) * v; h.kz += (dz / l) * v; if (v > 1.6 && h.st === 'capture') abort(S, h); }
 }
+/** Whatever they had hold of, they have not any more. */
+export function letGo(S: Sim, h: Human) { if (h.st === 'capture') abort(S, h); else if (h.st === 'haul') drop(S, h); }
 function abort(S: Sim, h: Human) { h.st = 'march'; h.t = 0; S.fx('dust', h.x, h.z, { n: 6 }); }
 function drop(S: Sim, h: Human) { const g = S.s.cages.find((q) => q.puller === h.id); if (g) g.puller = 0; if (h.st === 'haul') h.st = 'march'; }
 export function hurtHuman(S: Sim, h: Human, d: number, by: number, el: Element | 'phys', dot = false) {
@@ -63,8 +66,9 @@ export function hurtHuman(S: Sim, h: Human, d: number, by: number, el: Element |
   if (el === 'magma') ar *= 0.4; if (el === 'fire' && h.wet > 0) d *= 0.75; if (el === 'storm' && h.wet > 0) d *= 1.3;
   // Shields only help from the front.
   if (ar > 0.3 && c && Math.abs(angDiff(h.yaw, Math.atan2(c.x - h.x, c.z - h.z))) > 1.4) ar *= 0.35;
-  if (h.stun > 0 || h.root > 0) ar *= 0.6;
+  if (h.stun > 0 || h.root > 0) ar *= 0.6; if (el !== 'phys') mark(S, h, el, by); if (h.nap && !dot) { h.nap = 0; h.stun = Math.min(h.stun, 0.3); d *= 1.5; }
   d *= 1 - clamp(ar, 0, 0.85); h.hp -= d; h.hitT = 0.2; if (!dot || S.rng.chance(0.4)) S.emit({ e: 'hit', id: h.id, human: true, d }); if (by) h.by = by;
+  if (h.kind === 'straw') { h.hp = h.max; return; }
   if (h.hp <= 0) rout(S, h, c);
 }
 function rout(S: Sim, h: Human, by?: Creature) {
@@ -96,7 +100,7 @@ interface Tgt { x: number; z: number; h?: Human; g?: Cage; w?: number; big: numb
 /** Returns true while there is fighting to do. */
 export function fightTick(S: Sim, c: Creature, dt: number): boolean {
   const s = S.s, exped = c.busy === 'rescue' && (c.act.stage ?? 0) === 1; if (!S.underAttack && !exped) return false; if (c.busy && !exped) return false;
-  if (!s.humans.some((h) => (exped ? h.st === 'guard' : raider(h))) && !s.cages.some((g) => !g.held && g.prog >= 1) && !s.wagons.some((w) => w.cages.length && !w.out)) return false;
+  if (!s.humans.some((h) => (exped ? h.st === 'guard' && h.kind !== 'straw' : raider(h))) && !s.cages.some((g) => !g.held && g.prog >= 1) && !s.wagons.some((w) => w.cages.length && !w.out)) return false;
   c.charge = Math.min(1, c.charge + (dt / 44) * (1 + S.spec(c, 'charge') + (S.home.some((o) => o.sp === 'wind' && o.specs.includes('tailwind') && dist2(o.x, o.z, c.x, c.z) < 9) ? 0.35 : 0)) * (0.8 + c.mood / 300));
   if (c.act.k === 'goto' && c.act.n === 1 && c.act.t < 5) { setAnim(c, 'idle', 'focus'); if (go(S, c, c.act.x!, c.act.z!, 1.25, dt)) c.act = { k: 'idle', t: 0, dur: 1, tag: 'guard' }; return true; }
   const tower = c.job !== null ? S.building(c.job) : undefined, up = tower?.k === 'tower' && tower.built >= 1 && !c.post && !exped;
@@ -120,7 +124,7 @@ export function heal(S: Sim, c: Creature, n: number) { const m = S.maxHp(c); c.h
 function target(S: Sim, c: Creature, home: { x: number; z: number }, max: number, exped: boolean): Tgt | null {
   const s = S.s; let best: Tgt | null = null, bs = 1e9;
   for (const h of s.humans) {
-    if (exped ? h.st !== 'guard' : !raider(h)) continue; const dh = dist2(h.x, h.z, home.x, home.z), d = dist2(h.x, h.z, c.x, c.z), theirs = h.st === 'capture' || h.st === 'haul' ? (h.st === 'capture' ? h.tgt : s.cages.find((g) => g.puller === h.id)?.who ?? 0) : 0, bond = theirs ? S.bond(c.id, theirs) : 0;
+    if (exped ? h.st !== 'guard' || h.kind === 'straw' : !raider(h)) continue; const dh = dist2(h.x, h.z, home.x, home.z), d = dist2(h.x, h.z, c.x, c.z), theirs = h.st === 'capture' || h.st === 'haul' ? (h.st === 'capture' ? h.tgt : s.cages.find((g) => g.puller === h.id)?.who ?? 0) : 0, bond = theirs ? S.bond(c.id, theirs) : 0;
     // Seeing a friend in trouble is worth leaving your post for.
     const pal = h.tk === 'creature' && h.tgt !== c.id && !theirs ? S.creature(h.tgt) : undefined, help = pal && pal.hp < S.maxHp(pal) * 0.6 ? 1.45 + S.bond(c.id, pal.id) / 110 : 1;
     if (dh > max * Math.max(help, theirs ? 1.35 + bond / 90 : h.id === s.focus ? 1.4 : 1)) continue;
@@ -136,10 +140,12 @@ function target(S: Sim, c: Creature, home: { x: number; z: number }, max: number
 const rage = (S: Sim, c: Creature, who: number) => { const b = S.bond(c.id, who); return b >= 58 ? 1.7 : b >= 30 ? 1.4 : 1.1; };
 export function hitCage(S: Sim, g: Cage, d: number, c: Creature) { d *= rage(S, c, g.who); g.hp -= d; S.fx('spark', g.x, g.z, { y: 1, n: 6 }); if (g.hp <= 0) openCage(S, g, c); }
 function openCage(S: Sim, g: Cage, by?: Creature) { const s = S.s, w = S.creature(g.who); s.cages = s.cages.filter((q) => q !== g); for (const v of s.wagons) v.cages = v.cages.filter((id) => id !== g.id); for (const h of s.humans) if (h.st === 'haul' && g.puller === h.id) h.st = 'march'; S.fx('cagebreak', g.x, g.z, { n: 20 }); S.sound('cagebreak', g.x, g.z); if (w) { w.st = 'free'; w.x = g.x; w.z = g.z; w.hp = S.maxHp(w) * 0.42; w.shield = 5; w.act = { k: 'cheer', t: 0, dur: 1.4 }; if (!S.rep.freed.includes(w.id)) S.rep.freed.push(w.id); if (by) { remember(S, w, `${by.name} broke the cage open.`); S.s.bonds; const k = by.id < w.id ? `${by.id}-${w.id}` : `${w.id}-${by.id}`; (s.bonds[k] ??= { v: 0, rival: false }).v = Math.min(100, s.bonds[k].v + 10); S.toast(`${by.name} freed ${w.name}.`, { k: 'free', who: w.id }); } } }
+/** Cages and wagons caught in something big. */
+export function strikeThings(S: Sim, c: Creature, x: number, z: number, r: number, d: number) { for (const g of S.s.cages.slice()) if (!g.held && g.prog >= 1 && !S.s.wagons.some((w) => w.cages.includes(g.id)) && dist2(g.x, g.z, x, z) < r + 0.8) hitCage(S, g, d, c); S.s.wagons.forEach((w, i) => { if (w.cages.length && !w.out && dist2(w.x, w.z, x, z) < r + 1.4) hitWagon(S, i, d, c); }); }
 function hitWagon(S: Sim, i: number, d: number, c: Creature) { const w = S.s.wagons[i]; if (!w || w.out) return; const m = Math.max(1, ...w.cages.map((id) => { const g = S.s.cages.find((q) => q.id === id); return g ? rage(S, c, g.who) : 1; })); w.hp -= d * m; S.fx('spark', w.x, w.z, { y: 1.2, n: 5 }); if (w.hp <= 0) { w.out = true; S.fx('cagebreak', w.x, w.z, { n: 30 }); S.sound('cagebreak', w.x, w.z); for (const id of w.cages.slice()) { const g = S.s.cages.find((q) => q.id === id); if (g) openCage(S, g, c); } } }
 
 function attack(S: Sim, c: Creature, t: Tgt) {
-  const r = S.rng, D = DEF[c.sp]; let d = S.dmg(c); const near = S.s.creatures.some((o) => o !== c && o.st === 'free' && dist2(o.x, o.z, c.x, c.z) < 6 && S.bond(o.id, c.id) >= 30); if (near) d *= 1.07; if (c.grief > 0) d *= 1.12; c.charge = Math.min(1, c.charge + 0.012);
+  const r = S.rng, D = DEF[c.sp]; let d = S.dmg(c) * 0.78; const near = S.s.creatures.some((o) => o !== c && o.st === 'free' && dist2(o.x, o.z, c.x, c.z) < 6 && S.bond(o.id, c.id) >= 30); if (near) d *= 1.07; if (c.grief > 0) d *= 1.12; c.charge = Math.min(1, c.charge + 0.012);
   const y = floorAt(c.x, c.z) + c.alt + 0.95, area = 1 + S.spec(c, 'area'), dx = t.x - c.x, dz = t.z - c.z, l = Math.hypot(dx, dz) || 1; S.sound('atk-' + c.sp, c.x, c.z);
   const shot = (k: string, speed: number, arc: number, extra: Partial<Shot> = {}): Shot => { const T = l / speed, vy = arc ? (floorAt(t.x, t.z) + 0.7 - y) / T + 0.5 * 12 * T : (floorAt(t.x, t.z) + 0.8 - y) / T; const lead = t.h && t.h.body === null ? 0.5 : 0, q: Shot = { id: S.id(), k, x: c.x + (dx / l) * 0.6, y, z: c.z + (dz / l) * 0.6, vx: dx / T + (t.h ? t.h.kb * lead : 0), vy, vz: dz / T, by: c.id, foe: false, d, tgt: t.h?.id ?? 0, ttl: 3, body: null, hits: [], ...extra }; S.s.shots.push(q); return q; };
   switch (c.sp) {
@@ -235,7 +241,7 @@ export function releaseHeld(S: Sim) {
   for (const c of got) { c.st = 'free'; c.busy = 'rescue'; c.act = { k: 'home', t: 0, dur: 90 }; c.mood = Math.min(100, c.mood + 35); S.say(c, 'heart', 4); S.rep.freed.push(c.id); s.stats.rescued++; const d = s.day - c.heldDay; remember(S, c, party.length ? `${party[0].name} came for me.${d > 1 ? ` It had been ${d} days.` : ''}` : 'Came home.'); }
   S.toast(got.length === 1 ? `${got[0].name} is coming home.` : `${got.map((c) => c.name).join(' and ')} are coming home.`, { k: 'free', who: got[0].id });
   for (const p of party) { p.act = { k: 'home', t: 0, dur: 90 }; for (const c of got) { const k = p.id < c.id ? `${p.id}-${c.id}` : `${c.id}-${p.id}`; (s.bonds[k] ??= { v: 0, rival: false }).v = Math.min(100, s.bonds[k].v + 14); } S.xp(p, 45); p.mood = Math.min(100, p.mood + 15); }
-  for (const c of S.home) c.grief = 0; for (const h of s.humans) if (h.st === 'guard') { h.st = 'flee'; h.t = 0; }
+  for (const c of S.home) c.grief = 0; for (const h of s.humans) if (h.st === 'guard' && h.kind !== 'straw') { h.st = 'flee'; h.t = 0; }
 }
 
 function hset(h: Human, a: string) { if (h.anim !== a) { h.anim = a; h.animT = 0; } }
@@ -259,7 +265,8 @@ function human(S: Sim, h: Human, dt: number) {
   if (Math.abs(h.kx) + Math.abs(h.kz) > 0.05) { const nx = h.x + h.kx * dt * 3, nz = h.z + h.kz * dt * 3; if (S.nav.walkable(nx, nz, true)) { h.x = nx; h.z = nz; } h.kx *= 1 - damp(6, dt); h.kz *= 1 - damp(6, dt); }
   for (const o of s.humans) if (o !== h && o.body === null) { const dx = h.x - o.x, dz = h.z - o.z, d = Math.hypot(dx, dz), r = D.radius + HUMANS[o.kind].radius; if (d < r && d > 0.01) { const f = ((r - d) / d) * dt * 2.4; const nx = h.x + dx * f, nz = h.z + dz * f; if (S.nav.walkable(nx, nz, true)) { h.x = nx; h.z = nz; } } }
   if (h.st === 'flee' || h.st === 'leave') { hset(h, h.st === 'flee' ? 'flee' : 'idle'); const [x, z] = spawnAt(h.dir); if (walk(S, h, x, z, dt, h.st === 'flee' ? 1.75 : 1.25, 3) || h.t > 26) h.fade = 1.01; if (h.t > (h.st === 'flee' ? 5 : 14)) h.fade += dt * 0.5; if (h.fade > 1) { h.st = 'gone'; if (h.kind === 'scout' && h.hp > 1 && h.stage > 0) { s.awareness += 0.6; S.toast('A scout got away with a map.', { k: 'warn' }); } } return; }
-  if (h.stun > 0) { hset(h, 'stun'); return; }
+  if (h.kind === 'straw') { hset(h, h.stun > 0 ? 'stun' : 'idle'); const d = dist2(h.x, h.z, h.hx, h.hz); if (d > 0.1 && h.stun <= 0 && h.root <= 0 && h.blind <= 0) { h.x += ((h.hx - h.x) / d) * Math.min(d, dt * 1.6); h.z += ((h.hz - h.z) / d) * Math.min(d, dt * 1.6); hset(h, 'hop'); } return; }
+  if (h.stun > 0) { hset(h, 'stun'); return; } if (h.nap) h.nap = 0;
   if (h.blind > 0 && h.kind !== 'warden') { hset(h, 'idle'); if (h.seen > 0) { walk(S, h, h.gx, h.gz, dt, 0.7, 0.8); return; } const a = h.yaw + Math.sin(h.t * 2.2 + h.id) * 0.9; const nx = h.x + Math.sin(a) * dt * 0.8, nz = h.z + Math.cos(a) * dt * 0.8; if (h.root <= 0 && S.nav.walkable(nx, nz, true)) { h.x = nx; h.z = nz; } h.yaw += dt * Math.sin(h.t * 1.3 + h.id) * 1.5; return; }
   if (h.st === 'guard') return guard(S, h, dt);
   if (h.kind === 'scout') return scout(S, h, dt);

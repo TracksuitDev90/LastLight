@@ -11,6 +11,7 @@ import { cellOf, cellX, cellZ } from './nav';
 import type { Sim } from './sim';
 import type { Act, ActKind, Building, Creature } from './types';
 import { fightTick, releaseHeld } from './battle';
+import { orderTick } from './combat';
 import { habit, habits } from './nature';
 
 /* ---------- bonds ---------- */
@@ -93,6 +94,7 @@ export function updateCreature(S: Sim, c: Creature, dt: number) {
   // Out on a rescue and badly hurt: turn back while there is still time.
   if (c.busy === 'rescue' && c.act.k === 'rescue' && c.hp < S.maxHp(c) * 0.3) { S.say(c, 'sweat'); act(c, 'home', 90); }
   // Danger outranks everything except a deliberate order.
+  if (c.order && orderTick(S, c, dt)) { separate(S, c, dt); return; } if (c.anim === 'cast' && c.animT < 0.6) { halt(c, dt); return; }
   if (c.busy !== 'explore' && fightTick(S, c, dt)) { separate(S, c, dt); return; }
   run(S, c, dt);
   separate(S, c, dt);

@@ -6,6 +6,7 @@ import type { Sim } from './sim';
 import type { Zone, ZoneKind } from './types';
 import { dist2 } from '../core/math';
 import { hurtHuman, shove } from './battle';
+import { mark } from './combat';
 
 export type Element = 'fire' | 'water' | 'earth' | 'wind' | 'nature' | 'fog' | 'storm' | 'magma';
 
@@ -69,9 +70,9 @@ export function zoneTick(S: Sim, dt: number) {
       case 'ring': for (const h of hs) if (dist2(h.x, h.z, q.x, q.z) > q.r - 1.5) { hurtHuman(S, h, q.d * 0.5, q.by, 'fire', true); h.burn = Math.max(h.burn, 2); h.burnD = Math.max(h.burnD, 6); shove(S, h, h.x - q.x, h.z - q.z, 1.6); } break;
       case 'lava': for (const h of hs) { hurtHuman(S, h, q.d * 0.5, q.by, 'magma', true); h.slow = Math.max(h.slow, 0.8); h.armor = Math.max(0, h.armor - 0.05); } break;
       case 'steam': for (const h of hs) { hurtHuman(S, h, q.d * 0.5, q.by, 'fire', true); h.blind = Math.max(h.blind, 0.9); h.armor = Math.max(0, h.armor - 0.015); } break;
-      case 'water': for (const h of hs) { h.wet = 3; h.slow = Math.max(h.slow, 0.4); h.burn = 0; } break;
+      case 'water': for (const h of hs) { h.wet = 3; h.slow = Math.max(h.slow, 0.4); h.burn = 0; mark(S, h, 'water', q.by); } break;
       case 'mud': for (const h of hs) { h.slow = Math.max(h.slow, 0.9); if (h.armor > 0.1) h.root = Math.max(h.root, 0.45); } break;
-      case 'fog': for (const h of hs) h.blind = Math.max(h.blind, 0.8); break;
+      case 'fog': for (const h of hs) { h.blind = Math.max(h.blind, 0.8); mark(S, h, 'fog', q.by); } break;
       case 'roots': for (const h of hs) hurtHuman(S, h, q.d * 0.5, q.by, 'nature', true); break;
       case 'forest': for (const h of hs) { h.root = Math.max(h.root, 0.7); hurtHuman(S, h, q.d * 0.5, q.by, 'nature', true); } for (const c of s.creatures) if (c.st === 'free' && dist2(c.x, c.z, q.x, q.z) < q.r) c.hp = Math.min(S.maxHp(c), c.hp + S.maxHp(c) * 0.02); break;
       case 'tornado': for (const h of hs) { hurtHuman(S, h, q.d * 0.5, q.by, 'wind', true); shove(S, h, S.rng.range(-1, 1) + q.vx * 0.3, S.rng.range(-1, 1) + q.vz * 0.3, 9, 5.5); } react(S, 'wind', q.x, q.z, 1, q.by, q.vx, q.vz); break;

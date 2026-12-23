@@ -20,8 +20,18 @@ export function coil(b: Builder, p: V3, r: number, h: number, rot: V3 = [0, 0, 0
   });
 }
 
+/** Four of them stand in the clearing by day and are very patient about it. */
+function strawGeo(b: Builder, on: (n: string, f: () => void) => void): THREE.BufferGeometry {
+  const S1 = '#e9c566', S2 = '#c9963f', SACK = '#e8d3a4', tuft = (p: V3, dir: V3, n: number, r: number) => { for (let i = 0; i < n; i++) { const a = (i / n) * TAU, q: V3 = [p[0] + Math.cos(a) * r, p[1], p[2] + Math.sin(a) * r]; b.sweep({ spine: [q, [q[0] + dir[0] * 0.5 + Math.cos(a) * 0.05, q[1] + dir[1] * 0.5, q[2] + dir[2] * 0.5 + Math.sin(a) * 0.05], [q[0] + dir[0] + Math.cos(a) * 0.13, q[1] + dir[1], q[2] + dir[2] + Math.sin(a) * 0.13]], width: (t) => 0.055 * (1 - t * 0.7), thick: () => 0.03, color: (t) => mixRGB(hex(S2), hex(S1), t), steps: 4, sides: 4 }); } };
+  on('hips', () => { b.tube([[0, 0, 0], [0, 0.6, 0]], [0.075, 0.07], '#a87456', { sides: 7 }); b.blob([0, 0.8, 0], [0.27, 0.27, 0.23], S1, { detail: 2, lump: 0.05, c2: S2 }); tuft([0, 0.66, 0], [0, -0.3, 0], 13, 0.19); });
+  on('chest', () => { b.blob([0, 1.12, 0], [0.31, 0.3, 0.24], S1, { detail: 2, lump: 0.05, c2: S2 }); b.lathe([[0.24, 0.89], [0.29, 0.9], [0.29, 0.96], [0.24, 0.97]], '#a87456', { sides: 11, wob: 0.03 }); b.lathe([[0.2, 1.32], [0.27, 1.3], [0.25, 1.4], [0.17, 1.41]], '#d1426f', { sides: 11, wob: 0.04 }); b.sweep({ spine: [[0.12, 1.33, 0.2], [0.19, 1.18, 0.27], [0.2, 1.02, 0.26]], width: () => 0.075, thick: () => 0.025, color: () => hex('#d1426f'), steps: 4, sides: 5 }); });
+  for (const s of [1, -1]) on(s > 0 ? 'armL' : 'armR', () => { b.tube([[0.2 * s, 1.27, 0], [0.62 * s, 1.25, 0.03]], [0.1, 0.085], S1, { sides: 7 }); tuft([0.6 * s, 1.25, 0.03], [0.22 * s, 0, 0], 8, 0.06); });
+  on('head', () => { b.blob([0, 1.6, 0], [0.24, 0.23, 0.22], SACK, { detail: 2, lump: 0.03 }); for (const s of [1, -1]) b.blob([0.085 * s, 1.63, 0.2], [0.034, 0.042, 0.025], '#4a2a4c', { detail: 1, lump: 0 }); b.tube([[-0.08, 1.52, 0.205], [0, 1.495, 0.22], [0.08, 1.52, 0.205]], [0.012, 0.014, 0.012], '#4a2a4c', { sides: 4 }); b.lathe([[0.42, 1.73], [0.4, 1.76], [0.21, 1.79], [0.18, 1.98], [0.01, 2.02]], (t) => mixRGB(hex('#d9a94e'), hex('#f3d98c'), t), { sides: 13, wob: 0.05 }); b.lathe([[0.215, 1.79], [0.225, 1.8], [0.21, 1.86], [0.2, 1.86]], '#6f45cf', { sides: 13, wob: 0 }); });
+  return b.build(true);
+}
 export function humanGeo(kind: HumanKind): THREE.BufferGeometry {
   const b = new Builder(kind.charCodeAt(0) * 7 + 3), on = (n: string, f: () => void) => { b.bone = I[n]; f(); };
+  if (kind === 'straw') return strawGeo(b, on);
   const big = kind === 'cager' || kind === 'shield' || kind === 'warden', w = big ? 1.22 : kind === 'scout' ? 0.86 : 1;
   const plate = kind !== 'scout';
   for (const s of [1, -1]) {

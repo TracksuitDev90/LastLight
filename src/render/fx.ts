@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { Particles, SH, type P } from './particles';
 import { U, paint } from './paint';
 import { Builder } from './geo';
+import { movesFx } from './movesfx';
 import { floorAt } from '../sim/terrain';
 import { hex, clamp, TAU, mixRGB, type V3 } from '../core/math';
 import type { SimEvent, Zone } from '../sim/types';
@@ -59,7 +60,7 @@ export class Fx {
   right = new THREE.Vector3(1, 0, 0); el!: Elements;
 
   event(e: Extract<SimEvent, { e: 'fx' }>) {
-    const { x, z } = e, g = this.g(x, z), y = g + (e.y ?? 0.1), n = e.n ?? 8, B = this.burst.bind(this);
+    const { x, z } = e, g = this.g(x, z), y = g + (e.y ?? 0.1), n = e.n ?? 8, B = this.burst.bind(this); if (movesFx(this, e, g, floorAt)) return;
     switch (e.k) {
       case 'splash': B(n, x, y, z, { sh: SH.drop, cs: [h3('#a6f4ff'), h3('#57cbe8'), [1, 1, 1]], sp: 2, up: 3.4, g: 11, s0: 0.1, s1: 0.05, life: 0.6 }); this.ring(x, z, 0.2, 1.1, 0.5, '#d9fbff', 0.16); break;
       case 'ripple': this.ring(x, z, 0.3, 1.7, 1.5, '#d9fbff', 0.12); break;

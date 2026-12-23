@@ -141,6 +141,7 @@ export class World {
     if (c.anim === 'cheer' && c.act.k === 'cheer' && hit(3)) P.add({ x: x + (r() - 0.5) * 0.7, y: y + H * 0.8, z, vy: 1.6, g: 2, life: 1.2, s0: 0.09, c: ([[1, 0.6, 0.85], [1, 0.85, 0.4], [0.6, 0.9, 1]] as [number, number, number][])[Math.floor(r() * 3)], sh: SH.petal, vr: 5 });
     if (c.charge >= 1 && c.level >= 5 && (c.busy === 'rescue' || this.battle) && hit(7)) P.add({ x: x + (r() - 0.5) * 0.9, y: y + r() * H, z: z + (r() - 0.5) * 0.6, vy: 1.6, life: 0.7, s0: 0.1, s1: 0.02, c: col, sh: SH.spark, lit: 0, add: 0.6 });
   }
+  /** Fighting or practising: marks are worth showing. */ fightUp = false; /** The element of whoever is about to move, so the marks it would set off can glow. */ lead: Species | null = null;
   battle = false; private pondM?: THREE.ShaderMaterial;
 
   private humans(S: Sim, a: number, simDt: number) {
@@ -150,8 +151,9 @@ export class World {
       const x = v.px + (h.x - v.px) * a, z = v.pz + (h.z - v.pz) * a, body = h.body !== null ? S.phys.get(h.body) : undefined, g = floorAt(x, z); v.alpha += (1 - h.fade - v.alpha) * damp(4, simDt);
       const near = Math.hypot(x - this.rig.x, z - this.rig.z) < this.rig.size * 1.6 + 6; v.v.root.visible = near && v.alpha > 0.02; if (!near) continue;
       v.v.update({ x, y: body ? body.y : g, z, yaw: h.yaw, anim: h.anim as HAnim, animT: h.animT, alpha: v.alpha, quat: body ? { x: body.q[0], y: body.q[1], z: body.q[2], w: body.q[3] } : null }, Math.max(simDt, 1e-4));
-      const top = h.kind === 'warden' ? 4.4 : 2.15, y = body ? body.y : g; if (h.st !== 'flee' && h.st !== 'gone' && (h.hp < h.max - 0.5 || h.kind === 'warden') && h.st !== 'leave') this.tags.bar(x, y + top, z, h.kind === 'warden' ? 1.4 : 0.42, h.hp / h.max, h.kind === 'warden' ? 3 : 1);
-      if (h.blind > 0) this.tags.emote('question', x, y + top + 0.1, z, 0.42, 1); else if (h.stun > 0.3) this.tags.emote('dizzy', x, y + top + 0.1, z, 0.42, 1);
+      const top = h.kind === 'warden' ? 4.4 : 2.15, y = body ? body.y : g; if (h.kind !== 'straw' && h.st !== 'flee' && h.st !== 'gone' && (h.hp < h.max - 0.5 || h.kind === 'warden') && h.st !== 'leave') this.tags.bar(x, y + top, z, h.kind === 'warden' ? 1.4 : 0.42, h.hp / h.max, h.kind === 'warden' ? 3 : 1);
+      const mt = h.st !== 'flee' && h.st !== 'gone' ? h.markT ?? 0 : 0, mb = this.fightUp && mt > 0 && h.mark ? 0.62 : 0; if (mb) { const s0 = h.kind === 'warden' ? 0.42 : 0.29, lit = h.mark !== this.lead && this.lead ? 1 + Math.abs(Math.sin(this.time * 5)) * 0.18 : 1; this.tags.touched(h.mark!, x, y + top + 0.34, z, s0 * lit, mt < 1.6 ? 0.45 + 0.55 * Math.abs(Math.sin(this.time * 9)) : 1); }
+      if (h.blind > 0) this.tags.emote('question', x, y + top + 0.1 + mb, z, 0.42, 1); else if (h.nap || h.stun > 0.3) this.tags.emote(h.nap ? 'zzz' : 'dizzy', x, y + top + 0.1 + mb, z, 0.42, 1);
       // What has been done to them stays on them, so you can see what they would react with.
       const sh = this.el.sheets, big = h.kind === 'warden' ? 1.9 : 1, T = this.time + h.id; if (h.burn > 0) for (let i = 0; i < 3; i++) sh.add({ k: SK.flame, x: x + Math.sin(i * 2.1 + h.id) * 0.26 * big, y: y + (0.15 + i * 0.5) * big, z: z + Math.cos(i * 2.1) * 0.2, w: 0.26 * big, h: 0.8 * big * Math.min(1, h.burn * 2), c: [1, 0.88, 0.5], c2: [1, 0.33, 0.15], seed: i * 0.3 + h.id * 0.13, near: 0.5 });
       if (h.wet > 0) for (let i = 0; i < 4; i++) { const f = (T * 0.55 + i * 0.25) % 1, q = i * 1.6 + h.id; sh.add({ k: SK.drop, x: x + Math.cos(q) * 0.42 * big, y: y + (1.6 - f * 1.4) * big, z: z + Math.sin(q) * 0.3 * big, w: 0.085 * big, h: 0.11 * big, c: [0.5, 0.93, 0.98], c2: [0.08, 0.42, 0.66], seed: i * 0.2, near: 0.5, a: Math.min(1, h.wet) * (1 - f * f) }); }

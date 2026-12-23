@@ -4,6 +4,7 @@ import type { BuildKind, PlaceKind } from '../data/buildings';
 import type { Res } from '../data/res';
 import type { Dir } from './terrain';
 import type { Ring } from './ring';
+import type { Fight, Order } from './combat';
 
 export type Phase = 'dawn' | 'day' | 'dusk' | 'night';
 export type Weather = 'clear' | 'rain' | 'mist';
@@ -28,13 +29,14 @@ export interface Creature {
   path: number[]; pi: number; repath: number; gx: number; gz: number;
   cd: number; healCd: number; stun: number; root: number; hidden: number; shield: number; suppressed: number; grief: number; downT: number; hurtT: number;
   anim: string; animT: number; face: string; emote: string; emoteT: number; look: { x: number; z: number } | null;
-  carry: Res | null; wet: number; petCd: number; petMood: number; born: number; heldDay: number; memories: Memory[]; stage: number; trust: number; fed: boolean; busy: 'explore' | 'rescue' | null; poi: string | null; seen: boolean; dissolve: number; party: number;
+  carry: Res | null; wet: number; petCd: number; petMood: number; born: number; heldDay: number; memories: Memory[]; stage: number; /** Seconds until each chosen move is ready again. */ mv?: [number, number]; order?: Order | null; trust: number; fed: boolean; busy: 'explore' | 'rescue' | null; poi: string | null; seen: boolean; dissolve: number; party: number;
 }
 export interface Human {
   id: number; kind: HumanKind; x: number; z: number; yaw: number; hp: number; max: number; dir: Dir; wave: number;
   st: 'march' | 'act' | 'capture' | 'haul' | 'flee' | 'leave' | 'guard' | 'gone'; tgt: number; tk: 'creature' | 'building' | 'heart' | 'cage' | 'none';
   path: number[]; pi: number; repath: number; cd: number; netCd: number; stun: number; root: number; slow: number; blind: number; burn: number; burnD: number; wet: number; armor: number;
   body: number | null; bodyT: number; anim: string; animT: number; hitT: number; t: number; stage: number; fade: number; gx: number; gz: number; hx: number; hz: number; seen: number; kb: number; kx: number; kz: number; special: number; by: number;
+  /** The last element that touched them, for how long, and whose it was. */ mark?: Species; markT?: number; markBy?: number; /** Asleep: the next knock wakes them. */ nap?: number;
 }
 export type ZoneKind = 'fire' | 'water' | 'mud' | 'fog' | 'steam' | 'roots' | 'lava' | 'obsidian' | 'storm' | 'pillar' | 'tornado' | 'ring' | 'forest';
 export interface Zone { id: number; k: ZoneKind; x: number; z: number; r: number; ttl: number; max: number; by: number; vx: number; vz: number; tick: number; d: number }
@@ -57,12 +59,12 @@ export interface State {
   zones: Zone[]; shots: Shot[]; cages: Cage[]; wagons: Wagon[];
   bonds: Record<string, Bond>; raid: Raid; raidT: number; awareness: number; focus: number; horn: number; victoryT: number; peaceful: number;
   guards: number; outpostAlert: number; found: string[]; synergies: string[]; discovered: Species[]; hints: string[]; rainDays: number; quietNights: number;
-  report: Report | null; stats: { repelled: number; rescued: number; taken: number; caged?: number; tried?: number }; over: 'none' | 'lost' | 'won'; mercy: number; bossDone: boolean; names: string[]; intro: number; /** The wall round the light. Missing in old saves. */ ring?: Ring | null; ball: { id: number; x: number; y: number; z: number; q: [number, number, number, number] } | null;
+  report: Report | null; stats: { repelled: number; rescued: number; taken: number; caged?: number; tried?: number }; over: 'none' | 'lost' | 'won'; mercy: number; bossDone: boolean; names: string[]; intro: number; /** The wall round the light. Missing in old saves. */ ring?: Ring | null; fight?: Fight; ball: { id: number; x: number; y: number; z: number; q: [number, number, number, number] } | null;
 }
 
 /** Things the simulation wants shown or heard. The renderer, sound and interface drain these each frame. */
 export type SimEvent =
-  | { e: 'fx'; k: string; x: number; z: number; y?: number; r?: number; x2?: number; z2?: number; y2?: number; c?: string; n?: number }
+  | { e: 'fx'; k: string; x: number; z: number; y?: number; r?: number; x2?: number; z2?: number; y2?: number; c?: string; n?: number; t?: number; k2?: string }
   | { e: 'hit'; id: number; human: boolean; d: number }
   | { e: 'heal'; id: number; d: number }
   | { e: 'sound'; k: string; x?: number; z?: number; id?: number }
@@ -70,4 +72,6 @@ export type SimEvent =
   | { e: 'gain'; res: Res; n: number; x: number; z: number }
   | { e: 'phase'; p: Phase }
   | { e: 'synergy'; id: string }
+  | { e: 'combo'; id: string; x: number; z: number; n: number; first: boolean; weak: boolean }
+  | { e: 'finale'; el: Species; els: Species[]; x: number; z: number; first: boolean }
   | { e: 'ui'; k: string; id?: number };

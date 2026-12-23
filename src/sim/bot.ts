@@ -4,12 +4,21 @@ import { BUILDS, type PlaceKind } from '../data/buildings';
 import { DEF } from '../data/species';
 import { POIS, toUV, OUTPOST, HALF } from './terrain';
 import type { Sim } from './sim';
+import type { Creature } from './types';
+import { aimFor, blocked, type Aim } from './combat';
 
-export interface BotOpts { ult: boolean; focus: boolean; rescue: boolean; post: boolean; /** Does it put the ring wall up? */ wall?: boolean }
+export interface BotOpts { ult: boolean; focus: boolean; rescue: boolean; post: boolean; /** Does it put the ring wall up? */ wall?: boolean; /** Does it use chosen moves, and does it pair them up? */ moves?: 'smart' | 'plain' | 'none' }
 const PLAN: [PlaceKind, number][] = [['shelter', 1], ['garden', 1], ['workshop', 1], ['shelter', 2], ['stoneyard', 1], ['garden', 2], ['tower', 1], ['pond', 1], ['ward', 1], ['shelter', 3], ['tower', 2]];
 export class Bot {
   private t = 0; constructor(public S: Sim, public o: BotOpts = { ult: true, focus: true, rescue: true, post: false }) {}
+  private mt = 0;
+  /** One choice every two seconds or so, like somebody thinking about it. */
+  private fight(dt: number) {
+    const S = this.S; if ((this.mt += dt) < 2.4) return; let best: { c: Creature; m: 0 | 1; a: Aim } | null = null; for (const c of S.home) for (const m of [0, 1] as const) if (!c.order && !blocked(S, c, m)) { const a = aimFor(S, c, m); if (!a || (this.o.moves === 'plain' && a.n < 2 && S.rng.chance(0.7))) continue; if (this.o.moves === 'plain') a.v = S.rng.next(); if (!best || a.v > best.a.v) best = { c, m, a }; }
+    if (best) { S.use(best.c, best.m); this.mt = 0; }
+  }
   tick(dt: number) {
+    if (this.S.underAttack && this.o.moves !== 'none') this.fight(dt);
     this.t += dt; if (this.t < 1) return; this.t = 0; const S = this.S, s = S.s;
     if (S.underAttack) {
       if (this.o.ult) for (const c of s.creatures) if (c.st === 'free' && c.level >= 5 && c.charge >= 1) { const n = s.humans.filter((h) => h.st !== 'guard' && h.st !== 'flee' && dist2(h.x, h.z, c.x, c.z) < 13).length; if (n >= 2 || (n && s.creatures.some((q) => q.st === 'down')) || s.humans.some((h) => h.kind === 'warden' && dist2(h.x, h.z, c.x, c.z) < 14)) S.ult(c); }

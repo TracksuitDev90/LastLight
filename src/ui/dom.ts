@@ -1,3 +1,5 @@
+import { GLYPH } from '../data/glyphs';
+import type { Species } from '../data/species';
 export type Kid = Node | string | number | null | undefined | false | Kid[];
 type Props = Record<string, unknown>;
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props?: Props | null, ...kids: Kid[]): HTMLElementTagNameMap[K] {
@@ -10,6 +12,7 @@ export const text = (e: HTMLElement, s: string) => { if (e.textContent !== s) e.
 
 /* Solid, soft-cornered glyphs. Second tone is the same colour at low opacity. */
 const P: Record<string, string> = {
+  target: '<path fill="none" stroke="currentColor" stroke-width="2.600" d="M12 5.200a6.800 6.800 0 1 0 0 13.600 6.800 6.800 0 0 0 0-13.600Z"/><circle cx="12" cy="12" r="2.300"/><path d="M10.900 1.800h2.200v4.400h-2.200Zm0 16h2.200v4.400h-2.200ZM1.800 10.900h4.400v2.200H1.800Zm16 0h4.400v2.200h-4.400Z"/>',
   wall: '<path d="M3.200 8.600 5.300 5.200 7.400 8.600V20H3.200ZM8.700 7.400 10.900 3.900 13.100 7.400V20H8.700ZM14.400 8.600 16.500 5.200 18.600 8.600V20h-4.200Z"/><path opacity=".55" d="M19.900 9.600 20.800 8.200 22 10.200V20h-2.100Z"/><path fill="var(--hole)" opacity=".6" d="M2.200 11.700h19.800v1.700H2.200Z"/>',
   wood: '<path d="M3 13.5c0-2 1.6-3.5 3.6-3.5h11c1.9 0 3.4 1.6 3.4 3.5S19.500 17 17.600 17h-11C4.600 17 3 15.500 3 13.500Z"/><circle cx="6.900" cy="13.500" r="1.900" fill="var(--hole)"/><path opacity=".55" d="M8.500 8.200c.3-1.800 1.700-3.200 3.600-3.200h5.600c1.600 0 2.800 1.300 2.800 2.900 0 .5-.1.9-.3 1.300-.8-.4-1.700-.7-2.600-.7H8.500Z"/>',
   stone: '<path d="M4.300 15.800 6.600 9c.3-.9 1-1.600 1.900-1.900l4.800-1.700c1-.3 2 0 2.700.7l3.600 4.100c.5.6.8 1.400.7 2.200l-.5 4.100c-.1 1.200-1.100 2.100-2.300 2.200l-9.800.6c-2.400.1-4.100-1.500-3.400-3.500Z"/><path fill="var(--hole)" opacity=".55" d="m8.900 9.700 4.300-1.600 2.500 2.900-4 1.500Z"/>',
@@ -30,6 +33,7 @@ const P: Record<string, string> = {
   cage: '<path d="M5.500 20.500V9.800C5.500 6 8.300 3.400 12 3.400s6.500 2.600 6.500 6.400v10.700h-2.400V10h-1.900v10.500H9.800V10H7.900v10.500Z"/><rect x="4" y="18.300" width="16" height="3" rx="1.300"/>', pin: '<path d="M12 21.500C7.300 16.800 5 13.300 5 9.900 5 5.800 8.100 2.700 12 2.700s7 3.100 7 7.200c0 3.400-2.300 6.900-7 11.600Z"/><circle cx="12" cy="9.700" r="2.700" fill="var(--hole)"/>', trash: '<path d="M6 8.500h12l-.9 11c-.1 1-.9 1.700-1.900 1.700H8.800c-1 0-1.800-.7-1.900-1.700Z"/><path opacity=".6" d="M9.300 3h5.400l.7 1.700H19a1 1 0 0 1 1 1v.9H4v-.9a1 1 0 0 1 1-1h3.600Z"/>',
   arrow: '<path d="M4 10h9.300V6.400c0-1 1.200-1.500 1.900-.8l5.600 5.500c.5.500.5 1.300 0 1.800l-5.600 5.500c-.7.700-1.900.2-1.900-.8V14H4c-.8 0-1.400-.6-1.400-1.400v-1.200c0-.8.600-1.400 1.400-1.400Z"/>', people: '<circle cx="8.700" cy="7.600" r="3.300"/><path d="M2.500 18.500c0-3.600 2.700-6 6.200-6s6.200 2.400 6.200 6c0 .800-.6 1.300-1.300 1.300H3.800c-.7 0-1.300-.5-1.300-1.300Z"/><path opacity=".5" d="M15 4.700a3.100 3.100 0 1 1 .6 6.100c.8-1.900.6-4.300-.6-6.100ZM16.500 19.800h3.700c.7 0 1.300-.5 1.300-1.200 0-3-1.900-5.400-5-5.700 1.300 1.500 1.700 4.600 0 6.900Z"/>', lock: '<path opacity=".6" d="M7.300 10.500V8c0-2.800 1.900-4.800 4.700-4.800s4.700 2 4.700 4.800v2.500h-2.400V8c0-1.500-.9-2.500-2.300-2.500S9.700 6.500 9.700 8v2.500Z"/><rect x="5" y="10" width="14" height="11" rx="3"/>', home: '<path d="M11 3.700c.6-.500 1.400-.500 2 0l7.500 6.400c.7.600.3 1.700-.6 1.700H18.600v6.700c0 1-.8 1.800-1.800 1.800h-2.300v-4.200a2.500 2.500 0 0 0-5 0v4.200H7.200c-1 0-1.800-.8-1.800-1.800v-6.700H4.100c-.9 0-1.300-1.100-.6-1.700Z"/>',
 };
+for (const k in GLYPH) P['el-' + k] = `<path d="${GLYPH[k as Species]}"/>`;
 export const icon = (k: string, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${P[k] ?? ''}</svg>`;
 export const ico = (k: string, cls = '') => h('span', { class: 'ic ' + cls, html: icon(k) });
 export function button(cls: string, on: (e: Event) => void, label: string | null, ic?: string, props: Props = {}) { return h('button', { class: 'b ' + cls, type: 'button', onclick: on, 'aria-label': label ? undefined : (props.title as string), ...props }, ic ? ico(ic) : null, label ? h('span', { class: 'l' }, label) : null); }

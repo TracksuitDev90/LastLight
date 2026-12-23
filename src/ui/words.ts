@@ -5,6 +5,8 @@ import { DUR } from '../sim/sim';
 import { BUILDS } from '../data/buildings';
 import { DEF, type Species } from '../data/species';
 import type { HumanKind } from '../data/humans';
+import { MARK } from '../data/moves';
+import { blocked } from '../sim/combat';
 import { POIS } from '../sim/terrain';
 
 const PAIRS: Record<string, string> = {
@@ -35,11 +37,13 @@ export function doing(S: Sim, c: Creature): string {
 }
 
 const GEAR: [HumanKind, string][] = [['warden', 'someone in very heavy armour'], ['cager', 'cages'], ['engineer', 'tools for taking down walls'], ['shield', 'big shields'], ['hunter', 'nets']];
+/** They remember what hurt last time. */
+const WARY: Record<Species, string> = { fire: 'They have soaked their cloaks against fire.', water: 'They have oiled their cloaks against water.', earth: 'They have padded their helmets against stones.', wind: 'They have put lead in their boots against the wind.', nature: 'They have brought shears for the roots.', fog: 'They have brought lamps for the fog.', storm: 'They have left their metal spears at home, for fear of storms.', magma: 'They have wrapped their armour against the heat.' };
 export function scoutReport(S: Sim): { title: string; text: string } {
   const r = S.s.raid; if (r.peaceful) return { title: S.s.aurora ? 'Something in the sky' : 'A quiet evening', text: S.s.aurora ? 'No horn tonight. The air smells of snow and there are colours over the ridge.' : 'No horn. Nobody on any of the roads.' };
   const n: Partial<Record<HumanKind, number>> = {}; for (const w of r.waves) for (const k in w.units) n[k as HumanKind] = (n[k as HumanKind] ?? 0) + (w.units[k as HumanKind] ?? 0); const sure = S.s.buildings.some((b) => b.k === 'tower' && b.built >= 1), about = sure ? `${r.count}` : r.count <= 2 ? 'One or two' : r.count <= 4 ? 'A few' : `About ${Math.round(r.count / 3) * 3}`;
   const gear = GEAR.filter(([k]) => n[k]).map((q) => q[1]).slice(0, 3), list = (a: string[]) => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]);
-  return { title: r.boss ? 'The Warden is coming' : 'A horn, a long way off', text: `${about} ${r.count === 1 && sure ? 'person' : 'people'} on the ${list(r.dirs)} road${r.dirs.length > 1 ? 's' : ''}${gear.length ? `, with ${list(gear)}` : ''}.` };
+  return { title: r.boss ? 'The Warden is coming' : 'A horn, a long way off', text: `${about} ${r.count === 1 && sure ? 'person' : 'people'} on the ${list(r.dirs)} road${r.dirs.length > 1 ? 's' : ''}${gear.length ? `, with ${list(gear)}` : ''}.${S.s.fight?.wary ? ` ${WARY[S.s.fight.wary]}` : ''}` };
 }
 
 export function clock(S: Sim) { const s = S.s, left = Math.max(0, DUR[s.phase] - s.t); if (s.phase === 'dawn') return 'Dawn'; if (s.phase === 'dusk') return 'Dusk'; if (s.phase === 'night') return s.raid.peaceful ? 'Quiet night' : s.victoryT > 0 ? 'They are leaving' : 'Night'; return s.t < 45 ? 'Morning' : s.t < 95 ? 'Afternoon' : left < 25 ? 'Nearly dusk' : 'Evening'; }
@@ -55,12 +59,18 @@ export const OPENING = (a: Creature, b: Creature) => [
 ];
 
 /** One-line nudges, shown once each, only when they are true. */
+/** Somebody whose element would go off on a person marked just now. */
+const pairNow = (S: Sim): [Creature, Species] | null => { if (!S.underAttack && !S.s.fight?.practice) return null; for (const h of S.s.humans) if (h.mark && (h.markT ?? 0) > 2 && h.st !== 'flee' && h.st !== 'gone') { const c = S.home.find((q) => q.st === 'free' && q.sp !== h.mark && !blocked(S, q, 0)); if (c) return [c, h.mark]; } return null; };
 export const HINTS: { id: string; when: (S: Sim) => boolean; text: (S: Sim) => string }[] = [
   { id: 'shelter', when: (S) => !S.s.buildings.length && S.s.time > 3, text: () => 'They could do with somewhere to sleep. Open Build and put up a shelter.' },
   { id: 'garden', when: (S) => S.s.buildings.some((b) => b.k === 'shelter' && b.built >= 1) && !S.s.buildings.some((b) => b.k === 'garden'), text: () => 'Breakfast is two berries each. A garden would help.' },
   { id: 'assign', when: (S) => S.s.buildings.some((b) => b.built >= 1 && BUILDS[b.k].slots > 0 && !S.s.creatures.some((c) => c.job === b.id)) && S.s.phase === 'day', text: (S) => { const b = S.s.buildings.find((q) => q.built >= 1 && BUILDS[q.k].slots > 0)!; return `The ${BUILDS[b.k].name.toLowerCase()} is ready. Drag someone onto it to put them in charge.`; } },
   { id: 'dusk', when: (S) => S.s.phase === 'dusk' && !S.s.raid.peaceful && S.s.t > 4, text: () => 'Drag your friends to where they should stand. They will hold that spot all night.' },
+  { id: 'moves', when: (S) => S.underAttack && !S.s.fight!.log.length && S.s.humans.some((h) => h.st === 'march' && Math.hypot(h.x, h.z) < 26), text: () => 'Choose a friend, then one of their moves. Drag the move out to aim it yourself.' },
+  { id: 'pair', when: (S) => S.s.synergies.length < 6 && !!pairNow(S), text: (S) => { const [c, m] = pairNow(S)!; return `Somebody is ${MARK[m].toLowerCase()}. See what ${c.name} makes of that.`; } },
   { id: 'focus', when: (S) => S.underAttack && S.s.humans.some((h) => h.st === 'march' && Math.hypot(h.x, h.z) < 22), text: () => 'Tap a person, and everyone will turn on them.' },
+  { id: 'finale', when: (S) => !!S.s.fight?.chain && new Set(S.s.fight.chain.els).size === 2 && S.home.length > 2, text: () => 'Two elements so far. A third, quickly, finishes it properly.' },
+  { id: 'practise', when: (S) => S.s.day >= 2 && S.s.phase === 'day' && S.s.t > 20 && S.s.t < 80, text: () => 'You can try out combinations by day. Journal, then Combinations.' },
   { id: 'cage', when: (S) => S.s.humans.some((h) => h.st === 'capture' || h.st === 'haul'), text: () => 'Stop whoever has the cage. If it reaches the wagon, it is gone.' },
   { id: 'ult', when: (S) => S.underAttack && S.s.creatures.some((c) => c.st === 'free' && c.level >= 5 && c.charge >= 1), text: (S) => { const c = S.s.creatures.find((q) => q.st === 'free' && q.level >= 5 && q.charge >= 1)!; return `${c.name} is glowing. ${DEF[c.sp].ult} is ready when you are.`; } },
   { id: 'wild', when: (S) => S.s.creatures.some((c) => c.st === 'wild' && c.trust > 0.3) && S.s.phase === 'day' && S.s.t > 12, text: () => 'Somebody is watching from the trees. Berries might help.' },

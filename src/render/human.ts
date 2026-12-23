@@ -4,7 +4,7 @@ import { paint, ink } from './paint';
 import type { HumanKind } from '../data/humans';
 import { clamp, damp, angDiff, TAU } from '../core/math';
 
-export type HAnim = 'idle' | 'attack' | 'shoot' | 'build' | 'pull' | 'flee' | 'stun' | 'look' | 'tumble' | 'cheer' | 'cast' | 'sit';
+export type HAnim = 'idle' | 'attack' | 'shoot' | 'build' | 'pull' | 'flee' | 'stun' | 'look' | 'tumble' | 'cheer' | 'cast' | 'sit' | 'hop';
 const geos = new Map<HumanKind, THREE.BufferGeometry>();
 const CH = ['y', 'rx', 'ry', 'rz', 'hx', 'hy', 'aLx', 'aLz', 'aRx', 'aRz', 'lL', 'lR', 'px'] as const;
 type Pose = Record<(typeof CH)[number], number>;
@@ -35,6 +35,7 @@ export class HumanView {
     if (this.kind === 'shield') { p.aLx = -0.45; p.aLz = -0.15; } if (this.kind === 'hunter') { p.aRx = -0.35; p.aLx = -0.6; p.aLz = -0.35; }
     const t = i.animT;
     switch (i.anim) {
+      case 'hop': p.y = Math.abs(s(w * 11)) * 0.16; p.lL = p.lR = p.aLx = p.aRx = p.ry = p.rx = 0; p.rz = s(w * 11) * 0.08; break;
       case 'attack': { const c = clamp(t / 0.55); p.aRx = c < 0.45 ? -2.5 * (c / 0.45) : -2.5 + 3.3 * ((c - 0.45) / 0.3); if (c > 0.75) p.aRx = 0.8 * (1 - (c - 0.75) / 0.25); p.rx = c < 0.45 ? -0.16 : 0.24; p.ry = c < 0.45 ? 0.3 : -0.3; break; }
       case 'shoot': p.aRx = -1.35; p.aLx = -1.35; p.aLz = -0.4; p.hx = 0.05; p.rx = t < 0.18 ? -0.16 : 0; break;
       case 'build': p.rx = 0.5; p.y = -0.16; p.lL = 0.5; p.lR = -0.4; p.aRx = -1.2 + s(w * 12) * 0.7; p.aLx = -1.1; p.hx = 0.2; break;
@@ -46,6 +47,7 @@ export class HumanView {
       case 'cast': { const c = clamp(t / 1.2); p.aRx = -2.6 * c; p.rx = -0.18 * c; p.aLx = -0.8 * c; break; }
       case 'sit': p.y = -0.42; p.lL = p.lR = -1.4; p.aRx = p.aLx = -0.6; p.hx = 0.2; break;
     }
+    if (this.kind === 'straw') { p.lL = p.lR = p.aLx = p.aRx = p.aLz = p.aRz = 0; p.rz += s(w * 1.6) * 0.025; if (i.anim === 'stun') p.rz = s(w * 13) * 0.16 * Math.max(0.2, 1 - i.animT * 0.6); }
     const k = damp(i.anim === 'attack' ? 26 : 12, dt); for (const c of CH) this.pose[c] += (p[c] - this.pose[c]) * k;
     const q = this.pose, B = this.bones;
     this.root.position.set(i.x, i.y, i.z); this.root.scale.setScalar(this.scale);

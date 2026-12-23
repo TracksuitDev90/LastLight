@@ -11,13 +11,14 @@ import type { Phys } from './phys';
 import type { Building, Creature, Decor, Phase, Report, SimEvent, State, TraitId, Wave, CState } from './types';
 import { updateCreature, bondTier, addBond, remember, wildTick } from './life';
 import { gates, pour, ringInfo, ringTick, startRing, strengthen, strike as strikeRing } from './ring';
+import { combatTick, command, freshFight, getWary, practise, type Slot } from './combat';
 import { updateBattle, planRaid, castUlt, beginRaid, releaseHeld } from './battle';
 
 export const DUR: Record<Phase, number> = { dawn: 24, day: 150, dusk: 36, night: 115 };
 export const HEART_COST: Cost[] = [{ wood: 26, stone: 26, glow: 14 }, { wood: 70, stone: 80, glow: 38 }, { wood: 150, stone: 180, glow: 85 }];
 export const HEART_NAMES = ['The Clearing', 'The Refuge', 'The Sanctuary', 'The Haven'];
 /** Overall pressure of the kingdom. Tuned with `npm run balance`. */
-export const TUNE = { hp: 1.75, dmg: 1.9, grow: 0.06 };
+export const TUNE = { hp: 2.8, dmg: 2.4, grow: 0.06 };
 export const STORE = [70, 120, 190, 300];
 export const LIGHT = [15, 20, 25.5, 31];
 export const xpNeed = (l: number) => Math.round(14 + l * 8 + l * l * 3.2);
@@ -35,7 +36,7 @@ export function freshState(seed = (Math.random() * 1e9) | 0): State {
 
 export class Sim {
   rng: Rng; nav = new Nav(); ev: SimEvent[] = []; navDirty = true; duskSave = ''; private acc = 0;
-  constructor(public s: State, public phys: Phys) { this.rng = new Rng(s.rng); this.rebuild(); if (s.ball) this.placeBall(s.ball.x, s.ball.z); for (const h of s.humans) h.body = null; for (const q of s.shots) if (q.body !== null) q.ttl = 0; }
+  constructor(public s: State, public phys: Phys) { s.fight ??= freshFight(); this.rng = new Rng(s.rng); this.rebuild(); if (s.ball) this.placeBall(s.ball.x, s.ball.z); for (const h of s.humans) h.body = null; for (const q of s.shots) if (q.body !== null) q.ttl = 0; }
   emit(e: SimEvent) { if (this.ev.length < 400) this.ev.push(e); }
   fx(k: string, x: number, z: number, o: Partial<Extract<SimEvent, { e: 'fx' }>> = {}) { this.emit({ e: 'fx', k, x, z, ...o }); }
   sound(k: string, x?: number, z?: number, id?: number) { this.emit({ e: 'sound', k, x, z, id }); }
@@ -70,7 +71,7 @@ export class Sim {
     s.horn = Math.max(0, s.horn - dt);
     const raining = this.raining; s.wet = clamp(s.wet + (raining ? dt / 9 : -dt / 45));
     this.phys.step(dt); this.stepBall();
-    updateBattle(this, dt);
+    updateBattle(this, dt); combatTick(this, dt);
     for (const c of s.creatures.slice()) updateCreature(this, c, dt);
     this.sites(dt);
     if (s.phase !== 'night' && s.t >= DUR[s.phase]) this.nextPhase();
@@ -98,7 +99,7 @@ export class Sim {
   private dusk() {
     const s = this.s; this.duskSave = '';
     for (const c of s.creatures) { if (c.act.k !== 'explore' && c.act.k !== 'rescue' && c.act.k !== 'home' && c.st === 'free') c.act = { k: 'horn', t: 0, dur: s.raid.peaceful ? 0.1 : 2.6 + this.rng.next() * 1.4 }; }
-    if (!s.raid.peaceful) { s.horn = 4; this.sound('horn'); if (s.ring?.shut) gates(this, false); }
+    getWary(this); if (!s.raid.peaceful) { s.horn = 4; this.sound('horn'); if (s.ring?.shut) gates(this, false); }
     this.duskSave = this.save();
   }
 
@@ -307,6 +308,10 @@ export class Sim {
   rescue(ids: number[]) { const s = this.s; if (s.phase === 'night' || !s.creatures.some((c) => c.st === 'held')) return false; const party = this.id(); let n = 0; for (const id of ids) { const c = this.creature(id); if (!c || c.st !== 'free' || c.busy) continue; c.busy = 'rescue'; c.alt = 0; c.party = party; c.act = { k: 'rescue', t: 0, dur: 400, stage: 0 }; c.path = []; this.say(c, 'alert'); n++; } if (n) this.sound('rally'); return n > 0; }
   recall() { for (const c of this.s.creatures) if (c.busy && c.st === 'free') { c.act = { k: 'home', t: 0, dur: 60 }; c.path = []; } }
   ult(c: Creature) { return castUlt(this, c); }
+  /** Ask somebody to use a move: 0 and 1 are the chosen ones, 2 is the great ability. Without a place, they work it out. */
+  use(c: Creature, m: Slot, x?: number, z?: number) { return command(this, c, m, x, z); }
+  practise(on: boolean) { return practise(this, on); }
+  befriend(a: Creature, b: Creature, n: number) { addBond(this, a, b, n); }
   /* The ring wall (see ring.ts). */
   startRing(from?: Dir) { return startRing(this, from); }
   pour() { return pour(this); }
