@@ -58,7 +58,7 @@ export const CREATURES: Record<Species, CreatureDef> = {
       }
       b.sweep({ spine: [[0, 0.42, -0.4], [0.12, 0.46, -0.78], [0.1, 0.8, -1.02], [-0.12, 1.08, -0.94], [-0.06, 1.36, -0.98]], width: (t) => 0.24 * Math.sin(Math.PI * Math.min(1, 0.22 + t * 0.78)), thick: (t) => 0.2 * Math.sin(Math.PI * Math.min(1, 0.22 + t * 0.78)), color: (t) => flame(t), glow: (t) => 0.2 + t * 0.9, bones: ['t1', 't1', 't2', 't3'].map(bone), steps: 16, sides: 10 });
     },
-    face: { bone: 'head', c: [0, 0.86, 0], pw: 0.92, ph: 0.62, pitch: 0, spacing: 0.235, y: 0.045, w: 0.105, h: 0.096, lid: 0.9, tilt: 0.0, pupil: 0, eye: '#fffbe6', eye2: '#ffd36b', line: '#8a3410', mouthY: -0.1, mouthW: 0.075, mouth: 0.45, blush: '#ff6a3a', blushAmt: 0.45, brow: 0.8 },
+    face: { bone: 'head', c: [0, 0.86, 0], pw: 0.92, ph: 0.62, pitch: 0, spacing: 0.235, y: 0.045, w: 0.105, h: 0.096, lid: 0.94, tilt: 0.0, pupil: 0.7, eye: '#fffbe6', eye2: '#ffd36b', line: '#8a3410', mouthY: -0.1, mouthW: 0.075, mouth: 0.45, blush: '#ff6a3a', blushAmt: 0.45, brow: 0.8 },
     chains: [{ bones: ['f1', 'f2', 'f3', 'f4'], k: 46, d: 6, amp: 0.55, idle: 0.1, idleRate: 3.1 }, { bones: ['t1', 't2', 't3'], k: 60, d: 7, amp: 0.7, idle: 0.16, idleRate: 2.2 }, { bones: ['earL'], k: 90, d: 9, amp: 0.4, idle: 0.05, idleRate: 4 }, { bones: ['earR'], k: 90, d: 9, amp: 0.4, idle: 0.05, idleRate: 3.7 }],
   },
 
@@ -138,7 +138,7 @@ export const CREATURES: Record<Species, CreatureDef> = {
       for (const s of [1, -1]) { b.bone = bone(s > 0 ? 'flL' : 'flR'); for (let i = -1; i <= 1; i++) b.crystal([(0.76 + i * 0.13) * s, 0.12, 0.74 - Math.abs(i) * 0.03], 0.06, 0.2, '#b5611f', '#ffc56a', { rot: [1.75, 0, 0], glow: 0.25, sides: 4 }); }
       b.bone = 0;
     },
-    face: { bone: 'head', c: [0, 0.86, 0.5], pw: 0.8, ph: 0.62, pitch: 0.05, spacing: 0.215, y: 0.055, w: 0.088, h: 0.066, lid: 0.72, tilt: 0.3, pupil: 0, eye: '#fff3c4', eye2: '#ffb648', line: '#2b1a2c', mouthY: -0.165, mouthW: 0.085, mouth: -0.35, blush: '#d9785a', brow: 1 },
+    face: { bone: 'head', c: [0, 0.86, 0.5], pw: 0.8, ph: 0.62, pitch: 0.05, spacing: 0.215, y: 0.055, w: 0.09, h: 0.074, lid: 0.76, tilt: 0.24, pupil: 0.66, eye: '#fff3c4', eye2: '#ffb648', line: '#2b1a2c', mouthY: -0.165, mouthW: 0.085, mouth: -0.35, blush: '#d9785a', brow: 1 },
     chains: [{ bones: ['s1', 's2'], k: 70, d: 5, amp: 0.55, idle: 0.05, idleRate: 1.2 }],
   },
 
@@ -174,7 +174,7 @@ export const CREATURES: Record<Species, CreatureDef> = {
       b.sweep({ spine: [[0, 1.4, 0.14], [0, 1.6, 0.04], [0.02, 1.7, -0.2], [0, 1.58, -0.38]], width: (t) => 0.1 * Math.sin(Math.PI * (0.15 + 0.85 * t)), thick: (t) => 0.06 * (1 - t), color: (t) => wing(1 - t * 0.6), bones: [bone('head')], steps: 9 });
       b.bone = 0;
     },
-    face: { bone: 'head', c: [0, 1.1, 0], pw: 0.8, ph: 0.54, pitch: 0, spacing: 0.185, y: 0.0, w: 0.092, h: 0.072, lid: 0.8, tilt: 0.28, pupil: 0, eye: '#ffffff', eye2: '#c5ecff', line: '#4a3aa0', mouthY: -0.13, mouthW: 0.055, mouth: 0.6, blush: '#c79bff', round: 1.8 },
+    face: { bone: 'head', c: [0, 1.1, 0], pw: 0.8, ph: 0.54, pitch: 0, spacing: 0.185, y: 0.0, w: 0.096, h: 0.08, lid: 0.84, tilt: 0.24, pupil: 0.66, eye: '#ffffff', eye2: '#c5ecff', line: '#4a3aa0', mouthY: -0.13, mouthW: 0.055, mouth: 0.6, blush: '#c79bff', round: 1.8 },
     chains: [{ bones: ['w1L', 'w2L'], k: 40, d: 5, amp: 0.5, idle: 0.16, idleRate: 2.0 }, { bones: ['w1R', 'w2R'], k: 40, d: 5, amp: 0.5, idle: 0.16, idleRate: 2.0 }, { bones: ['r1', 'r2', 'r3', 'r4'], k: 26, d: 4, amp: 1.1, idle: 0.22, idleRate: 1.7 }],
   },
 

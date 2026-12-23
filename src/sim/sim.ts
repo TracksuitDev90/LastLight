@@ -233,7 +233,7 @@ export class Sim {
       if (!this.inLight(x, z, 0.6)) return 'Too far from the Heartlight';
       if (Math.hypot(x, z) < 3.4) return 'Leave room around the Heartlight';
       if (waterDepth(x, z) > 0.12 || waterDepth(x + 0.8, z) > 0.3 || waterDepth(x - 0.8, z) > 0.3) return 'The stream is in the way';
-      for (const b of s.buildings) { const m = BUILDS[b.k].size; if (X >= b.cx && X < b.cx + m && Z >= b.cz && Z < b.cz + m) return 'Something is already here'; }
+      for (const b of s.buildings) { if (k === 'gate' && b.k === 'wall') continue; const m = BUILDS[b.k].size; if (X >= b.cx && X < b.cx + m && Z >= b.cz && Z < b.cz + m) return 'Something is already here'; }
       if (s.decor.some((d) => d.cx === X && d.cz === Z)) { if (isDecor(k) || s.decor.some((d) => d.cx === X && d.cz === Z && BUILDS[d.k].block)) return 'Something is already here'; }
       if (V.nodes.some((q) => Math.hypot(q.x - x, q.z - z) < 1.7)) return 'Things grow here';
       if (V.rocks.some((q) => q.s > 0.7 && Math.hypot(q.x - x, q.z - z) < q.s + 0.7)) return 'Too rocky';
@@ -250,7 +250,7 @@ export class Sim {
     if (k === 'ball') { this.placeBall(x, z); this.fx('place', x, z); this.sound('place', x, z); return true; }
     getValley().trees.forEach((t, i) => { if (!s.cleared.includes(i) && Math.abs(t.x - x) < n + 0.4 && Math.abs(t.z - z) < n + 0.4) { s.cleared.push(i); this.gain('wood', 3, t.x, t.z); this.fx('leaves', t.x, t.z, { n: 20 }); } });
     if (isDecor(k)) s.decor.push({ id: this.id(), k, cx, cz, v: this.rng.int(0, 3) });
-    else { s.decor = s.decor.filter((d) => !(d.cx >= cx && d.cx < cx + n && d.cz >= cz && d.cz < cz + n)); s.buildings.push({ id: this.id(), k: k as BuildKind, cx, cz, rot, lvl: 1, hp: BUILDS[k].hp * 0.4, built: 0, up: 0, open: true, cd: 0, out: 0, hurtT: 0 }); }
+    else { if (k === 'gate') s.buildings = s.buildings.filter((b) => !(b.k === 'wall' && b.cx === cx && b.cz === cz)); s.decor = s.decor.filter((d) => !(d.cx >= cx && d.cx < cx + n && d.cz >= cz && d.cz < cz + n)); s.buildings.push({ id: this.id(), k: k as BuildKind, cx, cz, rot, lvl: 1, hp: BUILDS[k].hp * 0.4, built: 0, up: 0, open: true, cd: 0, out: 0, hurtT: 0 }); }
     this.fx('place', x, z, { r: n }); this.sound('place', x, z); this.navDirty = true;
     for (const c of s.creatures) if (Math.abs(c.x - x) < n && Math.abs(c.z - z) < n) c.path = [];
     return true;
@@ -278,6 +278,8 @@ export class Sim {
     if (job !== null) { const b = this.building(job); if (!b) return; const cur = this.s.creatures.filter((q) => q.job === job && q !== c); const slots = BUILDS[b.k].slots; if (cur.length >= slots) { const o = cur[0]; o.job = null; o.act = { k: 'idle', t: 0, dur: 1 }; o.alt = 0; } }
     c.job = job; c.gather = gather; if (c.st === 'free' && !c.busy && !this.underAttack) { c.act = { k: 'idle', t: 0, dur: 0.3 }; c.alt = 0; this.say(c, 'note'); this.sound('chirp', c.x, c.z, c.id); }
   }
+  /** What there is to gather around a point, if anything. */
+  nodeNear(x: number, z: number, r: number): Res | null { let best: Res | null = null, bd = r; getValley().nodes.forEach((n, i) => { const d = Math.hypot(n.x - x, n.z - z); if (d < bd && this.s.nodes[i] > 0) { bd = d; best = n.res; } }); return best; }
   say(c: Creature, e: string, t = 1.8) { c.emote = e; c.emoteT = t; }
   /** Move here. At dusk and at night this is also where the creature will stand its ground. */
   send(c: Creature, x: number, z: number) {

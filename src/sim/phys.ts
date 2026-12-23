@@ -48,6 +48,7 @@ export class SimplePhys implements Phys {
 type R = typeof import('@dimforge/rapier3d-compat');
 export class RapierPhys implements Phys {
   private world: InstanceType<R['World']>; private m = new Map<number, { b: Body; rb: any }>(); private n = 1; private statics: any[] = []; private acc = 0;
+  /** Another empty world from the same loaded module. */ fresh() { return new RapierPhys(this.R); }
   private constructor(private R: R) {
     this.world = new R.World({ x: 0, y: -12, z: 0 }); this.world.timestep = 1 / 60;
     const n = 128, hs = new Float32Array((n + 1) * (n + 1));
