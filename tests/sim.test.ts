@@ -4,6 +4,7 @@ import { SimplePhys } from '../src/sim/phys';
 import { Bot } from '../src/sim/bot';
 import { react, zone } from '../src/sim/reactions';
 import { taken } from '../src/sim/battle';
+import { planRing } from '../src/sim/ring';
 import type { State } from '../src/sim/types';
 import type { Species } from '../src/data/species';
 
@@ -39,4 +40,20 @@ describe('being taken', () => {
     expect(S.rescue(S.home.filter((c) => c !== b).map((c) => c.id))).toBe(true); for (let i = 0; i < 110 && b.st === 'held'; i++) run(S, 1); expect(b.st).toBe('free'); expect(a.grief).toBe(0); expect(a.mood).toBeGreaterThan(mood); expect(S.bond(a.id, b.id)).toBeGreaterThan(70);
   });
   it('never empties the settlement', () => { const S = make('wind', 'water', 4), bot = new Bot(S, { ult: false, focus: false, rescue: false, post: false }); for (let i = 0; i < 1500 && S.s.day < 6; i++) { run(S, 1, bot); if (S.s.over === 'lost') S.retry(); expect(S.home.filter((c) => c.st !== 'held').length).toBeGreaterThanOrEqual(2); } }, 30000);
+});
+
+describe('the ring wall', () => {
+  const rich = (S: Sim) => { S.s.res.wood = S.s.res.stone = S.s.res.glow = 900; };
+  it('plans one unbroken loop with a gate on every road, at every size of light', () => {
+    const S = make(); for (let l = 1; l <= 4; l++) { const p = planRing(S, l); expect(p.length).toBeGreaterThan(20); expect(new Set(p.map((q) => `${q.cx},${q.cz}`)).size).toBe(p.length); expect(p.filter((q) => q.gate).map((q) => q.gate).sort()).toEqual(['east', 'south', 'west']); p.forEach((q, i) => { const n = p[(i + 1) % p.length]; expect(Math.max(Math.abs(n.cx - q.cx), Math.abs(n.cz - q.cz))).toBe(1); }); }
+  });
+  it('costs nothing to mark out, stops when the wood runs out, and carries on when there is more', () => {
+    const S = make(); S.s.res.wood = 9; expect(S.startRing('west')).toBe(true); expect(S.s.res.wood).toBe(9); S.s.ring!.auto = false; while (S.pour()); expect(S.s.res.wood).toBeLessThan(2); const n = S.ringInfo()!; expect(n.left).toBeGreaterThan(20); expect(S.s.buildings.filter((b) => b.k === 'gate')).toHaveLength(1); S.s.res.wood = 20; expect(S.pour()).toBe(true); expect(S.ringInfo()!.left).toBe(n.left - 1);
+  });
+  it('keeps people out but not friends, moves out with the light, and gives back most of it when struck', () => {
+    const S = make(); rich(S); S.startRing(); while (S.pour()); run(S, 8); expect(S.s.ring!.closed).toBe(true); for (const b of S.s.buildings) if (b.k === 'gate') b.open = false; S.rebuild();
+    const far = 24, over = (human: boolean) => S.nav.find(far, far, 0, 5, human).length; expect(over(false)).toBeGreaterThan(0); expect(S.nav.walkable(S.bPos(S.s.buildings[0]).x, S.bPos(S.s.buildings[0]).z, true)).toBe(false);
+    const n = S.s.buildings.length, wood = S.s.res.wood; S.s.heart.lvl = 2; expect(S.startRing()).toBe(true); for (let i = 0; i < n - 1; i++) S.pour(); expect(S.s.res.wood).toBeGreaterThan(wood - 30); rich(S); while (S.pour()); expect(S.s.buildings.every((b) => b.ring === 2)).toBe(true); expect(S.ringInfo()!.left).toBe(0); S.strikeRing(); expect(S.s.buildings).toHaveLength(0); expect(S.s.ring).toBeNull();
+  });
+  it('loads a save from before there was one', () => { const S = make(); const old = JSON.parse(S.save()) as State; delete old.ring; const A = new Sim(old, new SimplePhys()); run(A, 3); expect(A.ringInfo()).toBeNull(); expect(A.startRing()).toBe(true); });
 });

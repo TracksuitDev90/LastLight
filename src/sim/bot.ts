@@ -5,7 +5,7 @@ import { DEF } from '../data/species';
 import { POIS, toUV, OUTPOST, HALF } from './terrain';
 import type { Sim } from './sim';
 
-export interface BotOpts { ult: boolean; focus: boolean; rescue: boolean; post: boolean }
+export interface BotOpts { ult: boolean; focus: boolean; rescue: boolean; post: boolean; /** Does it put the ring wall up? */ wall?: boolean }
 const PLAN: [PlaceKind, number][] = [['shelter', 1], ['garden', 1], ['workshop', 1], ['shelter', 2], ['stoneyard', 1], ['garden', 2], ['tower', 1], ['pond', 1], ['ward', 1], ['shelter', 3], ['tower', 2]];
 export class Bot {
   private t = 0; constructor(public S: Sim, public o: BotOpts = { ult: true, focus: true, rescue: true, post: false }) {}
@@ -19,7 +19,8 @@ export class Bot {
     }
     if (s.phase === 'night') return;
     for (const c of s.creatures) { if (S.specDue(c)) S.choose(c, S.rng.pick(DEF[c.sp].specs.filter((q) => !c.specs.includes(q.id))).id); if (c.st === 'wild' && c.trust > 0.3) S.offer(c); }
-    const want = this.next(); if (want) { const spot = this.spot(want); if (spot && S.canPay(BUILDS[want].cost)) S.place(want, spot[0], spot[1]); }
+    if (this.o.wall !== false && (!s.ring || s.ring.lvl < s.heart.lvl) && s.buildings.filter((b) => b.built >= 1).length >= 3) S.startRing(); if (s.ring && s.ring.lvl === s.heart.lvl && s.ring.closed && S.canStrengthen() === true && s.res.stone > 40) S.strengthen();
+    const want = this.next(); if (!want && s.ring && s.res.wood > 24) for (let i = 0; i < 4; i++) S.pour(); if (want) { const spot = this.spot(want); if (spot && S.canPay(BUILDS[want].cost)) S.place(want, spot[0], spot[1]); }
     if (S.canUpgradeHeart() === true && s.buildings.length >= s.heart.lvl * 3) S.upgradeHeart();
     if (s.heart.lvl >= 2 && !want) for (const b of s.buildings) if (S.canUpgrade(b) === true && S.rng.chance(0.2)) { S.upgrade(b); break; }
     // Jobs: garden first, then stone, workshop, tower.

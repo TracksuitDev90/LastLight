@@ -10,6 +10,7 @@ import { Nav } from './nav';
 import type { Phys } from './phys';
 import type { Building, Creature, Decor, Phase, Report, SimEvent, State, TraitId, Wave, CState } from './types';
 import { updateCreature, bondTier, addBond, remember, wildTick } from './life';
+import { gates, pour, ringInfo, ringTick, startRing, strengthen, strike as strikeRing } from './ring';
 import { updateBattle, planRaid, castUlt, beginRaid, releaseHeld } from './battle';
 
 export const DUR: Record<Phase, number> = { dawn: 24, day: 150, dusk: 36, night: 115 };
@@ -97,13 +98,13 @@ export class Sim {
   private dusk() {
     const s = this.s; this.duskSave = '';
     for (const c of s.creatures) { if (c.act.k !== 'explore' && c.act.k !== 'rescue' && c.act.k !== 'home' && c.st === 'free') c.act = { k: 'horn', t: 0, dur: s.raid.peaceful ? 0.1 : 2.6 + this.rng.next() * 1.4 }; }
-    if (!s.raid.peaceful) { s.horn = 4; this.sound('horn'); }
+    if (!s.raid.peaceful) { s.horn = 4; this.sound('horn'); if (s.ring?.shut) gates(this, false); }
     this.duskSave = this.save();
   }
 
   private dawn() {
     const s = this.s, rep = s.report ?? this.blankReport();
-    rep.day = s.day + 1; rep.night = s.day; rep.peaceful = s.raid.peaceful;
+    if (s.ring?.shut) gates(this, true); rep.day = s.day + 1; rep.night = s.day; rep.peaceful = s.raid.peaceful;
     if (s.raid.peaceful) s.quietNights++;
     s.day++; s.mercy = 0; s.humans = s.humans.filter((h) => h.st === 'guard'); s.shots = []; s.zones = s.zones.filter((z) => z.k === 'water'); s.cages = s.cages.filter((c) => c.held); s.wagons = []; s.focus = 0; s.victoryT = 0; this.navDirty = true;
     // Whoever was down gets up again; everyone rests.
@@ -122,7 +123,7 @@ export class Sim {
     this.gain('glow', Math.round(glow)); rep.loot.glow = (rep.loot.glow ?? 0) + Math.round(glow);
     s.heart.hp = Math.min(s.heart.max, s.heart.hp + s.heart.max * 0.5);
     getValley().nodes.forEach((n, i) => (s.nodes[i] = Math.min(n.max, s.nodes[i] + Math.ceil(n.max * 0.55))));
-    for (const b of s.buildings) { b.cd = 0; if (b.built >= 1) b.hp = Math.min(this.bMax(b), b.hp + this.bMax(b) * 0.12); }
+    for (const b of s.buildings) { b.cd = 0; if (b.built >= 1) b.hp = Math.min(this.bMax(b), b.hp + this.bMax(b) * (b.ring ? 0.35 : 0.12)); }
     if (this.has('nature') && this.rng.chance(0.5)) this.seedFlower();
     // Weather, and what tonight holds.
     s.weather = s.day === 3 ? 'rain' : s.day === 7 ? 'clear' : this.rng.weighted([['clear', 6], ['rain', s.day > 3 ? 3 : 0], ['mist', 2]] as const);
@@ -240,6 +241,7 @@ export class Sim {
       if (waterDepth(x, z) > 0.12 || waterDepth(x + 0.8, z) > 0.3 || waterDepth(x - 0.8, z) > 0.3) return 'The stream is in the way';
       for (const b of s.buildings) { if (k === 'gate' && b.k === 'wall') continue; const m = BUILDS[b.k].size; if (X >= b.cx && X < b.cx + m && Z >= b.cz && Z < b.cz + m) return 'Something is already here'; }
       if (s.decor.some((d) => d.cx === X && d.cz === Z)) { if (isDecor(k) || s.decor.some((d) => d.cx === X && d.cz === Z && BUILDS[d.k].block)) return 'Something is already here'; }
+      if (s.ring && k !== 'path' && k !== 'flowers' && s.ring.posts.some((p) => p.cx === X && p.cz === Z)) return 'The wall goes here';
       if (V.nodes.some((q) => Math.hypot(q.x - x, q.z - z) < 1.7)) return 'Things grow here';
       if (V.rocks.some((q) => q.s > 0.7 && Math.hypot(q.x - x, q.z - z) < q.s + 0.7)) return 'Too rocky';
       const h = floorAt(x, z); hi = Math.max(hi, h); lo = Math.min(lo, h);
@@ -273,7 +275,7 @@ export class Sim {
   canUpgradeHeart(): true | string { const h = this.s.heart; if (h.lvl >= 4) return 'As bright as it gets'; if (h.up) return 'Growing'; if (h.lvl >= 2 && !this.s.buildings.some((b) => b.k === 'workshop' && b.built >= 1)) return 'Needs a workshop'; if (h.lvl === 3 && !this.s.bossDone) return 'The Warden is still out there'; return this.canPay(HEART_COST[h.lvl - 1]) || 'Not enough yet'; }
   upgradeHeart() { if (this.canUpgradeHeart() !== true) return false; this.pay(HEART_COST[this.s.heart.lvl - 1]); this.s.heart.up = 0.001; this.sound('heart'); return true; }
   private sites(dt: number) {
-    const s = this.s;
+    const s = this.s; ringTick(this, dt);
     if (s.heart.up > 0) { s.heart.up += dt / 7; if (s.heart.up >= 1) { s.heart.up = 0; s.heart.lvl++; s.heart.max = 420 + 230 * (s.heart.lvl - 1); s.heart.hp = s.heart.max; this.fx('heart', 0, 0); this.sound('heartUp'); this.emit({ e: 'ui', k: 'heart' }); s.awareness += 1; for (const c of this.home) if (c.st === 'free' && !c.busy) { c.act = { k: 'cheer', t: 0, dur: 5 }; c.mood = Math.min(100, c.mood + 8); } } }
     for (const b of s.buildings) { if (b.up > 0) { b.up += dt / (b.k === 'wall' ? 3 : 9) * (this.has('earth') ? 1.6 : 1); if (b.up >= 1) { b.up = 0; b.lvl++; b.hp = this.bMax(b); const p = this.bPos(b); this.fx('done', p.x, p.z, { r: BUILDS[b.k].size }); this.sound('done', p.x, p.z); } } b.hurtT = Math.max(0, b.hurtT - dt); }
   }
@@ -305,6 +307,13 @@ export class Sim {
   rescue(ids: number[]) { const s = this.s; if (s.phase === 'night' || !s.creatures.some((c) => c.st === 'held')) return false; const party = this.id(); let n = 0; for (const id of ids) { const c = this.creature(id); if (!c || c.st !== 'free' || c.busy) continue; c.busy = 'rescue'; c.alt = 0; c.party = party; c.act = { k: 'rescue', t: 0, dur: 400, stage: 0 }; c.path = []; this.say(c, 'alert'); n++; } if (n) this.sound('rally'); return n > 0; }
   recall() { for (const c of this.s.creatures) if (c.busy && c.st === 'free') { c.act = { k: 'home', t: 0, dur: 60 }; c.path = []; } }
   ult(c: Creature) { return castUlt(this, c); }
+  /* The ring wall (see ring.ts). */
+  startRing(from?: Dir) { return startRing(this, from); }
+  pour() { return pour(this); }
+  ringInfo() { return ringInfo(this); }
+  canStrengthen() { return strengthen(this); }
+  strengthen() { if (strengthen(this) !== true) return false; this.s.ring!.tier++; this.sound('ring'); return true; }
+  strikeRing() { strikeRing(this); }
   toggleGate(b: Building) { if (b.k !== 'gate' || b.built < 1) return; b.open = !b.open; this.navDirty = true; const p = this.bPos(b); this.sound('gate', p.x, p.z); this.fx('dust', p.x, p.z, { n: 6, r: 1 }); }
   trigger(b: Building) {
     if (b.k !== 'ward' || b.built < 1 || b.cd || !this.underAttack) return false; b.cd = 1; const p = this.bPos(b), r = 8 + b.lvl; this.fx('pulse', p.x, p.z, { r, c: '#7ff6ff' }); this.sound('ward', p.x, p.z);

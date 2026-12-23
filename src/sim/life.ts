@@ -9,7 +9,7 @@ import type { Res } from '../data/res';
 import { getValley, floorAt, POIS, OUTPOST, toXZ, waterDepth, streamLine, HALF, N } from './terrain';
 import { cellOf, cellX, cellZ } from './nav';
 import type { Sim } from './sim';
-import type { Act, ActKind, Creature } from './types';
+import type { Act, ActKind, Building, Creature } from './types';
 import { fightTick, releaseHeld } from './battle';
 import { habit, habits } from './nature';
 
@@ -57,7 +57,7 @@ export function go(S: Sim, c: Creature, x: number, z: number, mul: number, dt: n
 }
 function move(S: Sim, c: Creature, dt: number) {
   const nx = c.x + c.vx * dt, nz = c.z + c.vz * dt, stuck = !S.nav.walkable(c.x, c.z);
-  if (stuck || S.nav.walkable(nx, nz)) { c.x = nx; c.z = nz; } else if (S.nav.walkable(nx, c.z)) c.x = nx; else if (S.nav.walkable(c.x, nz)) c.z = nz;
+  if (stuck || S.nav.walkable(nx, nz) || S.nav.hop(nx, nz)) { c.x = nx; c.z = nz; } else if (S.nav.walkable(nx, c.z)) c.x = nx; else if (S.nav.walkable(c.x, nz)) c.z = nz;
 }
 export function halt(c: Creature, dt: number) { const k = damp(12, dt); c.vx -= c.vx * k; c.vz -= c.vz * k; }
 export const face = (c: Creature, x: number, z: number, dt: number) => { c.yaw += angDiff(c.yaw, Math.atan2(x - c.x, z - c.z)) * damp(8, dt); };
@@ -127,7 +127,7 @@ function choose(S: Sim, c: Creature) {
   if (s.phase === 'dawn' && s.bags.length && r.chance(0.8)) { const b = s.bags.find((q) => !s.creatures.some((o) => o.act.k === 'collect' && o.act.id === q.id)); if (b) return act(c, 'collect', 20, { id: b.id }); }
 
   const worker = c.job !== null && S.building(c.job)?.built === 1;
-  const site = s.buildings.find((b) => b.built < 1 && s.creatures.filter((o) => o.act.k === 'build' && o.act.id === b.id).length < (BUILDS[b.k].size > 1 ? 3 : 2));
+  const open = (b: Building) => b.built < 1 && s.creatures.filter((o) => o.act.k === 'build' && o.act.id === b.id).length < (BUILDS[b.k].size > 1 ? 3 : b.ring ? 1 : 2), site = s.buildings.find((b) => !b.ring && open(b)) ?? s.buildings.find(open);
   if (site && (!worker || c.sp === 'earth') && s.phase !== 'night') return act(c, 'build', 40, { id: site.id });
   if (S.raining && c.sp === 'fire' && c.act.k !== 'hide' && r.chance(0.8)) { const p = dry(S, c); return act(c, 'hide', 14 + r.next() * 10, p); }
   const out = worker ? YIELD[S.building(c.job!)!.k] : undefined, stocked = !!out && out[1] > 0 && S.full(out[0]);

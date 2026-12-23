@@ -24,6 +24,6 @@ export const BUILDS: Record<PlaceKind, BuildDef> = {
   path: { name: 'Stepping stones', text: 'Drag to lay a path. Everyone walks a little faster.', size: 1, cost: { stone: 1 }, work: 0, hp: 1, slots: 0, block: false, decor: true, charm: 0.3 },
   ball: { name: 'A ball', text: 'Watch what happens.', size: 1, cost: { berry: 3 }, work: 0, hp: 1, slots: 0, block: false, decor: true, charm: 2 },
 };
-export const BUILD_ORDER: PlaceKind[] = ['shelter', 'garden', 'stoneyard', 'workshop', 'pond', 'tower', 'wall', 'gate', 'ward'];
+export const BUILD_ORDER: PlaceKind[] = ['shelter', 'garden', 'stoneyard', 'workshop', 'pond', 'tower', 'ward'];
 export const DECOR_ORDER: PlaceKind[] = ['flowers', 'path', 'lantern', 'mushroom', 'bench', 'sapling', 'cairn', 'ball'];
 export const isDecor = (k: PlaceKind): k is DecorKind => !!BUILDS[k].decor;

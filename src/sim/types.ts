@@ -3,6 +3,7 @@ import type { HumanKind } from '../data/humans';
 import type { BuildKind, PlaceKind } from '../data/buildings';
 import type { Res } from '../data/res';
 import type { Dir } from './terrain';
+import type { Ring } from './ring';
 
 export type Phase = 'dawn' | 'day' | 'dusk' | 'night';
 export type Weather = 'clear' | 'rain' | 'mist';
@@ -40,7 +41,7 @@ export interface Zone { id: number; k: ZoneKind; x: number; z: number; r: number
 export interface Shot { id: number; k: string; x: number; y: number; z: number; vx: number; vy: number; vz: number; by: number; foe: boolean; d: number; tgt: number; ttl: number; body: number | null; hits: number[] }
 export interface Cage { id: number; who: number; x: number; z: number; yaw: number; hp: number; max: number; prog: number; puller: number; held: boolean }
 export interface Wagon { dir: Dir; x: number; z: number; yaw: number; hp: number; max: number; cages: number[]; leaving: boolean; t: number; out: boolean }
-export interface Building { id: number; k: BuildKind; cx: number; cz: number; rot: number; lvl: number; hp: number; built: number; up: number; open: boolean; cd: number; out: number; hurtT: number }
+export interface Building { id: number; k: BuildKind; cx: number; cz: number; rot: number; lvl: number; hp: number; built: number; up: number; open: boolean; cd: number; out: number; hurtT: number; /** Part of the ring wall planned at this heart level. */ ring?: number }
 export interface Decor { id: number; k: PlaceKind; cx: number; cz: number; v: number }
 export interface Bag { id: number; x: number; z: number; res: Partial<Record<Res, number>> }
 export interface Wave { t: number; dir: Dir; units: Partial<Record<HumanKind, number>>; done: boolean }
@@ -56,7 +57,7 @@ export interface State {
   zones: Zone[]; shots: Shot[]; cages: Cage[]; wagons: Wagon[];
   bonds: Record<string, Bond>; raid: Raid; raidT: number; awareness: number; focus: number; horn: number; victoryT: number; peaceful: number;
   guards: number; outpostAlert: number; found: string[]; synergies: string[]; discovered: Species[]; hints: string[]; rainDays: number; quietNights: number;
-  report: Report | null; stats: { repelled: number; rescued: number; taken: number; caged?: number; tried?: number }; over: 'none' | 'lost' | 'won'; mercy: number; bossDone: boolean; names: string[]; intro: number; ball: { id: number; x: number; y: number; z: number; q: [number, number, number, number] } | null;
+  report: Report | null; stats: { repelled: number; rescued: number; taken: number; caged?: number; tried?: number }; over: 'none' | 'lost' | 'won'; mercy: number; bossDone: boolean; names: string[]; intro: number; /** The wall round the light. Missing in old saves. */ ring?: Ring | null; ball: { id: number; x: number; y: number; z: number; q: [number, number, number, number] } | null;
 }
 
 /** Things the simulation wants shown or heard. The renderer, sound and interface drain these each frame. */

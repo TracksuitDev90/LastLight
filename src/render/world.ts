@@ -19,10 +19,12 @@ import { Fx, makeRing, shapeRing } from './fx';
 import { SH, Tags } from './particles';
 import { Elements, SK } from './elements';
 import { Presence } from './presence';
+import { RingWall } from './ringwall';
 import { CreatureView, type Anim } from './creature';
 import { HumanView, type HAnim } from './human';
 import type { Mood } from './face';
 import { building, decor, heartBase, heartCrystal, scaffold, type Theme } from './models/buildings';
+import { ringSection, span } from './models/wall';
 import { cageGeo, tentGeo, wagonGeo, wheelGeo, coil } from './models/humans';
 import { Builder } from './geo';
 
@@ -37,13 +39,13 @@ export const QUALITY: Record<'high' | 'medium' | 'low', Quality> = {
 const MAX_OUT = 4.2e6, MAX_IN = 3.3e6;
 
 interface Track { px: number; pz: number; pa: number; seen: number }
-interface CV extends Track { v: CreatureView; alpha: number; steps: number }
+interface CV extends Track { v: CreatureView; alpha: number; steps: number; hop: number }
 interface HV extends Track { v: HumanView; alpha: number }
 interface BV { b: Building; g: THREE.Group; key: string; body: THREE.Mesh; scaf?: THREE.Mesh; door?: THREE.Group; open: number; pop: number; shake: number; smoke: number }
 const tmp = new THREE.Vector3(), tmpUp = new THREE.Vector3();
 
 export class World {
-  r: THREE.WebGLRenderer; scene = new THREE.Scene(); rig = new Rig(); sky = new Sky(); fx: Fx; flora: Flora; post = new Post(); drift: Drift; el = new Elements(); presence: Presence; sun = new THREE.DirectionalLight(0xffffff, 1); tags = new Tags();
+  r: THREE.WebGLRenderer; scene = new THREE.Scene(); rig = new Rig(); sky = new Sky(); fx: Fx; flora: Flora; post = new Post(); drift: Drift; el = new Elements(); presence: Presence; wall = new RingWall((g, p) => this.mesh(g, p)); sun = new THREE.DirectionalLight(0xffffff, 1); tags = new Tags();
   private cs = new Map<number, CV>(); private hs = new Map<number, HV>(); private bs = new Map<number, BV>(); private ds = new Map<number, THREE.Mesh>(); private shots = new Map<number, { o: THREE.Mesh; px: number; py: number; pz: number; k: string; acc: number }>();
   private bags = new Map<number, THREE.Mesh>(); private cages = new Map<string, { o: THREE.Mesh; px: number; pz: number; s: number }>(); private wagons: { g: THREE.Group; wheels: THREE.Mesh[]; px: number; pz: number }[] = [];
   private leaf = makeLeafAtlas(); private mat: THREE.ShaderMaterial; private low: THREE.ShaderMaterial; private depth = paintDepth(this.leaf); private bg = backdrop(); private heart = new THREE.Group(); private crystal?: THREE.Mesh; private heartKey = ''; private ball?: THREE.Mesh; private ballP = { x: 0, y: 0, z: 0 };
@@ -54,7 +56,7 @@ export class World {
   constructor(canvas: HTMLCanvasElement, public q: Quality) {
     this.quality = q; this.r = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', alpha: false }); this.r.outputColorSpace = THREE.LinearSRGBColorSpace; this.r.shadowMap.enabled = true; this.r.shadowMap.type = THREE.PCFShadowMap; this.r.info.autoReset = true;
     makeBrushTexture(); makeDetailTexture(); this.mat = paint({ double: true, leaf: this.leaf, sway: true, see: true }); this.low = paint({ double: true, leaf: this.leaf, sway: true }); this.ghostMat = paint({ double: true, leaf: this.leaf, actor: true }); this.ghostMat.uniforms.uFade.value = 0.72;
-    const S = this.scene, land = terrain(); land.renderOrder = 2; this.drift = new Drift(floorAt); S.add(this.bg, land, water(), bridge(), islands(this.leaf), this.drift.group); this.flora = new Flora(this.leaf); S.add(this.flora.group); this.fx = new Fx(q.particles); this.fx.el = this.el; this.presence = new Presence(this.el, this.fx, S); S.add(this.fx.group, this.el.group, this.tags.mesh, this.heart, this.select, this.focusRing, this.aimR, this.aimD); (this.aimR.material as THREE.ShaderMaterial).uniforms.uA.value = 0.5; this.select.visible = this.focusRing.visible = false;
+    const S = this.scene, land = terrain(); land.renderOrder = 2; this.drift = new Drift(floorAt); S.add(this.bg, land, water(), bridge(), islands(this.leaf), this.drift.group); this.flora = new Flora(this.leaf); S.add(this.flora.group); this.fx = new Fx(q.particles); this.fx.el = this.el; this.presence = new Presence(this.el, this.fx, S); S.add(this.fx.group, this.el.group, this.tags.mesh, this.wall.group, this.heart, this.select, this.focusRing, this.aimR, this.aimD); (this.aimR.material as THREE.ShaderMaterial).uniforms.uA.value = 0.5; this.select.visible = this.focusRing.visible = false;
     this.sun.castShadow = true; this.sun.shadow.mapSize.set(q.shadow, q.shadow); this.sun.shadow.bias = -0.0008; this.sun.shadow.normalBias = 0.05; this.sun.shadow.radius = 2.2; S.add(this.sun, this.sun.target);
     for (const p of POIS) { const m = this.mesh(this.geo('poi-' + p.id, () => landmark(p.id)), this.scene, true); m.position.set(p.x, floorAt(p.x, p.z), p.z); m.rotation.y = 0.4; this.poiM.set(p.id, m); }
     this.camp(); this.rain = this.makeRain(); S.add(this.rain);
@@ -86,9 +88,9 @@ export class World {
     const s = S.s; for (const c of s.creatures) { const v = this.cs.get(c.id); if (v) { v.px = c.x; v.pz = c.z; v.pa = c.alt; } } for (const h of s.humans) { const v = this.hs.get(h.id); if (v) { v.px = h.x; v.pz = h.z; } } for (const q of s.shots) { const v = this.shots.get(q.id); if (v) { v.px = q.x; v.py = q.y; v.pz = q.z; } }
     for (const g of s.cages) { const v = this.cages.get('g' + g.id); if (v) { v.px = g.x; v.pz = g.z; } } s.wagons.forEach((w, i) => { const v = this.wagons[i]; if (v) { v.px = w.x; v.pz = w.z; } }); if (s.ball) this.ballP = { x: s.ball.x, y: s.ball.y, z: s.ball.z };
   }
-  reset() { this.sky.cur = null; this.presence.clear(); for (const v of this.cs.values()) v.v.dispose(); for (const v of this.hs.values()) v.v.dispose(); this.cs.clear(); this.hs.clear(); for (const v of this.bs.values()) v.g.removeFromParent(); this.bs.clear(); for (const m of this.ds.values()) m.removeFromParent(); this.ds.clear(); this.layoutKey = ''; for (const q of this.shots.values()) q.o.removeFromParent(); this.shots.clear(); for (const m of this.bags.values()) m.removeFromParent(); this.bags.clear(); for (const m of this.cages.values()) m.o.removeFromParent(); this.cages.clear(); this.ball?.removeFromParent(); this.ball = undefined; this.nodeKey = []; for (const w of this.wagons) w.g.removeFromParent(); this.wagons = []; this.heartKey = ''; }
+  reset() { this.sky.cur = null; this.wall.reset(); this.presence.clear(); for (const v of this.cs.values()) v.v.dispose(); for (const v of this.hs.values()) v.v.dispose(); this.cs.clear(); this.hs.clear(); for (const v of this.bs.values()) v.g.removeFromParent(); this.bs.clear(); for (const m of this.ds.values()) m.removeFromParent(); this.ds.clear(); this.layoutKey = ''; for (const q of this.shots.values()) q.o.removeFromParent(); this.shots.clear(); for (const m of this.bags.values()) m.removeFromParent(); this.bags.clear(); for (const m of this.cages.values()) m.o.removeFromParent(); this.cages.clear(); this.ball?.removeFromParent(); this.ball = undefined; this.nodeKey = []; for (const w of this.wagons) w.g.removeFromParent(); this.wagons = []; this.heartKey = ''; }
 
-  events(ev: SimEvent[]) { for (const e of ev) { if (e.e === 'fx') this.fx.event(e); else if (e.e === 'hit') { if (e.human) this.hs.get(e.id)?.v.hit(); else this.cs.get(e.id)?.v.hit(); } } }
+  events(ev: SimEvent[]) { for (const e of ev) { if (e.e === 'fx') { if (e.k === 'ringclosed') this.lap = true; this.fx.event(e); } else if (e.e === 'hit') { if (e.human) this.hs.get(e.id)?.v.hit(); else this.cs.get(e.id)?.v.hit(); } } }
 
   /* ---------- frame ---------- */
   render(S: Sim, dt: number, simDt: number) {
@@ -108,8 +110,8 @@ export class World {
     const s = S.s, live = new Set<number>(); let f = 0; U.uFocus.value.forEach((v) => v.set(0, 0, -9999));
     const metal: { x: number; y: number; z: number }[] = s.creatures.some((c) => c.sp === 'storm') ? [...s.decor.filter((d) => d.k === 'lantern').map((d) => { const x = d.cx * 2 + 1.4 - HALF, z = d.cz * 2 + 1 - HALF; return { x, y: floorAt(x, z) + 1.6, z }; }), { x: 0, y: floorAt(0, 0) + 2.6, z: 0 }] : [];
     for (const c of s.creatures) {
-      live.add(c.id); let v = this.cs.get(c.id); if (!v) { const cv = new CreatureView(c.sp, c.hue); cv.size = c.size; this.scene.add(cv.root); v = { v: cv, px: c.x, pz: c.z, pa: c.alt, alpha: c.st === 'wild' ? 0 : 1, steps: 0, seen: 0 }; const me = v; cv.onStep = (heavy, side) => this.step(c, me, heavy, side); this.cs.set(c.id, v); }
-      const x = v.px + (c.x - v.px) * a, z = v.pz + (c.z - v.pz) * a, alt = v.pa + (c.alt - v.pa) * a, g = floorAt(x, z), y = g + alt; const wd = alt < -0.4 ? 0 : waterDepth(x, z), float = DEF[c.sp].hover ? Math.max(0, wd) : c.sp === 'water' && wd > 0.4 ? wd - 0.42 : 0;
+      live.add(c.id); let v = this.cs.get(c.id); if (!v) { const cv = new CreatureView(c.sp, c.hue); cv.size = c.size; this.scene.add(cv.root); v = { v: cv, px: c.x, pz: c.z, pa: c.alt, alpha: c.st === 'wild' ? 0 : 1, steps: 0, seen: 0, hop: 0 }; const me = v; cv.onStep = (heavy, side) => this.step(c, me, heavy, side); this.cs.set(c.id, v); }
+      const x = v.px + (c.x - v.px) * a, z = v.pz + (c.z - v.pz) * a, alt = v.pa + (c.alt - v.pa) * a, g = floorAt(x, z), y = g + alt; const over = alt < 1 && alt > -0.4 && c.st !== 'held' && S.nav.hop(x, z); v.hop += ((over ? 1.75 : 0) - v.hop) * damp(over ? 13 : 9, Math.min(simDt, 0.08)); const wd = alt < -0.4 ? 0 : waterDepth(x, z), float = (DEF[c.sp].hover ? Math.max(0, wd) : c.sp === 'water' && wd > 0.4 ? wd - 0.42 : 0) + v.hop;
       const al = c.st === 'wild' ? clamp(0.25 + c.trust * 1.1, 0.3, 1) : 1; v.alpha += (al - v.alpha) * damp(2, dt);
       v.v.update({ x, y: y + float, z, yaw: c.yaw, anim: c.anim as Anim, animT: c.animT, mood: c.face as Mood, look: c.look, level: c.level, wet: c.wet, alpha: v.alpha, dissolve: c.dissolve }, Math.max(simDt, 1e-4)); this.carry(v.v, c.carry);
       const H = v.v.def.height * v.v.def.scale * c.size * (1 + c.level * 0.008);
@@ -159,16 +161,18 @@ export class World {
     for (const [id, v] of this.hs) if (!live.has(id)) { v.v.dispose(); this.hs.delete(id); }
   }
 
+  private lap = false;
   /* ---------- what they have built ---------- */
   private layout(S: Sim, dt: number) {
     const s = S.s; if (this.frame % 30 === 1) this.theme = S.theme();
     const hk = `${s.heart.lvl}`; if (hk !== this.heartKey) { this.heartKey = hk; this.heart.clear(); this.mesh(this.geo('hb' + hk, () => heartBase(s.heart.lvl)), this.heart); this.crystal = new THREE.Mesh(this.geo('hc' + hk, () => heartCrystal(s.heart.lvl)), this.crystalMat); this.crystal.castShadow = true; this.heart.add(this.crystal); this.heart.position.y = floorAt(0, 0); }
     if (this.crystal) { const p = s.heart.up; this.crystal.position.y = 0.95 + Math.sin(this.time * 0.9) * 0.09 + p * 0.5; this.crystal.rotation.y = this.time * (0.12 + p * 3); this.crystal.scale.setScalar(1 + Math.sin(this.time * 1.7) * 0.012 + p * 0.35 * Math.abs(Math.sin(this.time * 9))); this.crystalMat.uniforms.uPow.value = (s.heart.hp / s.heart.max) * (1 + p); }
     const wallAt = new Set(s.buildings.filter((b) => b.k === 'wall' || b.k === 'gate').map((b) => `${b.cx},${b.cz}`)), key = s.buildings.map((b) => `${b.id}${b.cx},${b.cz}`).join() + '|' + s.decor.map((d) => d.id).join() + '|' + s.cleared.length; const changed = key !== this.layoutKey; this.layoutKey = key;
-    if (changed) { const cells = new Set<string>(); for (const b of s.buildings) for (let i = 0; i < BUILDS[b.k].size; i++) for (let j = 0; j < BUILDS[b.k].size; j++) cells.add(`${b.cx + i},${b.cz + j}`); for (const d of s.decor) if (d.k === 'path' || d.k === 'flowers') cells.add(`${d.cx},${d.cz}`); this.flora.mask(s.cleared, (x, z) => cells.has(`${Math.floor((x + HALF) / 2)},${Math.floor((z + HALF) / 2)}`)); }
+    if (changed) { const cells = new Set<string>(); for (const b of s.buildings) if (!b.ring) for (let i = 0; i < BUILDS[b.k].size; i++) for (let j = 0; j < BUILDS[b.k].size; j++) cells.add(`${b.cx + i},${b.cz + j}`); for (const d of s.decor) if (d.k === 'path' || d.k === 'flowers') cells.add(`${d.cx},${d.cz}`); this.flora.mask(s.cleared, (x, z) => cells.has(`${Math.floor((x + HALF) / 2)},${Math.floor((z + HALF) / 2)}`)); }
+    if (this.lap) { this.lap = false; this.wall.lapOf(S); } this.wall.update(S, dt, this.time, this.theme, this.fx, this.tags, !this.title && s.phase !== 'night');
     const live = new Set<number>();
     for (const b of s.buildings) {
-      live.add(b.id); const p = S.bPos(b), size = BUILDS[b.k].size, nb = b.k === 'wall' || b.k === 'gate' ? [[1, 0], [0, 1], [-1, 0], [0, -1]].map(([x, z]) => (wallAt.has(`${b.cx + x},${b.cz + z}`) ? 1 : 0)).join('') : '', kk = `${b.k}${b.lvl}${this.theme}${nb}${b.built < 1 ? 's' : ''}`; let v = this.bs.get(b.id);
+      if (b.ring) continue; live.add(b.id); const p = S.bPos(b), size = BUILDS[b.k].size, nb = b.k === 'wall' || b.k === 'gate' ? [[1, 0], [0, 1], [-1, 0], [0, -1]].map(([x, z]) => (wallAt.has(`${b.cx + x},${b.cz + z}`) ? 1 : 0)).join('') : '', kk = `${b.k}${b.lvl}${this.theme}${nb}${b.built < 1 ? 's' : ''}`; let v = this.bs.get(b.id);
       if (!v || v.key !== kk) {
         const old = v; v?.g.removeFromParent(); const g = new THREE.Group(); g.position.set(p.x, this.avg(p.x, p.z, size), p.z); this.scene.add(g); const body = this.mesh(this.geo(`${b.k}${b.lvl}${this.theme}`, () => building(b.k, b.lvl, this.theme, b.k === 'wall' ? 'post' : undefined)), g, b.k === 'tower' || b.k === 'shelter' || b.k === 'workshop'); v = { b, g, key: kk, body, open: old?.open ?? 1, pop: old ? 1 : 0, shake: 0, smoke: 0 };
         if (b.k === 'pond') { const w = new THREE.Mesh(this.geo('pondw', pondGeo), (this.pondM ??= pondMat())); w.receiveShadow = true; g.add(w); }
@@ -287,8 +291,8 @@ export class World {
       const cam = new THREE.OrthographicCamera(-half, half, half, -half, 0.1, 60); cam.position.set(x, y + 4, 16); cam.lookAt(x, y, zc); return { cam, half, done: () => v.dispose() };
     });
   }
-  thumb(k: PlaceKind, lvl = 1, size = 168): string {
-    return this.studio(`b-${k}${lvl}${this.theme}`, size, (sc) => { const mt = this.low, put = (g: THREE.BufferGeometry, x = 0) => { const m = new THREE.Mesh(g, mt); m.position.x = x; sc.add(m); return m; }; if (isDecor(k)) put(this.geo(k + (k === 'path' ? 1 : 0), () => decor(k as DecorKind, k === 'path' ? 1 : 0))); else if (k === 'wall') { put(building('wall', lvl, this.theme, 'post'), -1); put(building('wall', lvl, this.theme, 'arm'), -1); put(building('wall', lvl, this.theme, 'post'), 1); } else put(building(k, lvl, this.theme)); if (k === 'pond') sc.add(new THREE.Mesh(pondGeo(), (this.pondM ??= pondMat())));
+  thumb(k: PlaceKind | 'ring', lvl = 1, size = 168): string {
+    return this.studio(`b-${k}${lvl}${this.theme}`, size, (sc) => { const mt = this.low, put = (g: THREE.BufferGeometry, x = 0) => { const m = new THREE.Mesh(g, mt); m.position.x = x; sc.add(m); return m; }; if (k === 'ring') { const n = 7, w = span(n) * 0.985; for (const [i, a] of [[-1, 0.5], [0, 0], [1, -0.5]] as const) { const m = put(ringSection(lvl, n, i + 1, false, i === 0, this.theme)); m.rotation.y = a; m.position.set(i * w * 0.94, 0, -Math.abs(i) * w * 0.24); } } else if (isDecor(k)) put(this.geo(k + (k === 'path' ? 1 : 0), () => decor(k as DecorKind, k === 'path' ? 1 : 0))); else if (k === 'wall') { put(building('wall', lvl, this.theme, 'post'), -1); put(building('wall', lvl, this.theme, 'arm'), -1); put(building('wall', lvl, this.theme, 'post'), 1); } else put(building(k, lvl, this.theme)); if (k === 'pond') sc.add(new THREE.Mesh(pondGeo(), (this.pondM ??= pondMat())));
       const bx = new THREE.Box3().setFromObject(sc), c = bx.getCenter(new THREE.Vector3()), s = bx.getSize(new THREE.Vector3()), half = Math.max(0.5, Math.hypot(s.x, s.z) * 0.37, s.y * 0.52 + s.z * 0.2), cam = new THREE.OrthographicCamera(-half, half, half, -half, 0.1, 80); cam.position.set(c.x + 12, c.y + 15, c.z + 20); cam.lookAt(c); return { cam, half }; });
   }
 }

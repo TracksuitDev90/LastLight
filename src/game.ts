@@ -11,8 +11,8 @@ import { putSave, clearSave, prefs, type Save } from './save';
 import { UI } from './ui/ui';
 import { U } from './render/paint';
 
-export type Sel = { k: 'creature' | 'building' | 'poi'; id: number | string } | { k: 'heart' | 'camp' } | null;
-const PAINT = new Set<PlaceKind>(['wall', 'path', 'flowers']);
+export type Sel = { k: 'creature' | 'building' | 'poi'; id: number | string } | { k: 'heart' | 'camp' | 'ring' } | null;
+const PAINT = new Set<PlaceKind>(['path', 'flowers']);
 interface Ptr { x: number; y: number; sx: number; sy: number; t: number; b: number }
 
 export class Game {
@@ -96,7 +96,7 @@ export class Game {
   why: true | string = true;
   check() { const g = this.W.ghost; if (!g || !this.placing) return; this.why = this.S.canPlace(this.placing, g.cx, g.cz); if (this.why === true && !this.S.canPay(BUILDS[this.placing].cost)) this.why = 'Not enough to build that'; g.ok = this.why === true; }
   confirm() { const g = this.W.ghost, k = this.placing; if (!g || !k) return; const r = this.S.place(k, g.cx, g.cz, 0); if (r !== true) { this.audio.ui('no'); this.why = r; this.ui.refresh(); return; } if (!BUILDS[k].decor) { this.stopPlacing(); this.store(); } else { const c = this.freeCell(k); this.W.setGhost(k, c[0], c[1]); this.check(); this.ui.refresh(); } }
-  private paint(x: number, z: number) { const k = this.placing!, [cx, cz] = this.cell(x, z, k), key = `${cx},${cz}`; if (key === this.lastCell) return; const from = this.lastCell ? this.lastCell.split(',').map(Number) : [cx, cz]; this.lastCell = key; const n = Math.max(Math.abs(cx - from[0]), Math.abs(cz - from[1]), 1); let px = from[0], pz = from[1]; for (let i = 0; i <= n; i++) { const X = Math.round(from[0] + ((cx - from[0]) * i) / n), Z = Math.round(from[1] + ((cz - from[1]) * i) / n); if (k === 'wall' && X !== px && Z !== pz) this.put(k, X, pz); this.put(k, X, Z); px = X; pz = Z; } this.W.setGhost(k, cx, cz); this.check(); this.ui.live(); }
+  private paint(x: number, z: number) { const k = this.placing!, [cx, cz] = this.cell(x, z, k), key = `${cx},${cz}`; if (key === this.lastCell) return; const from = this.lastCell ? this.lastCell.split(',').map(Number) : [cx, cz]; this.lastCell = key; const n = Math.max(Math.abs(cx - from[0]), Math.abs(cz - from[1]), 1); for (let i = 0; i <= n; i++) { const X = Math.round(from[0] + ((cx - from[0]) * i) / n), Z = Math.round(from[1] + ((cz - from[1]) * i) / n); this.put(k, X, Z); } this.W.setGhost(k, cx, cz); this.check(); this.ui.live(); }
   private put(k: PlaceKind, cx: number, cz: number) { const r = this.S.place(k, cx, cz); if (r !== true && r.startsWith('Not enough')) this.why = r; }
 
   /* ---------- input ---------- */
@@ -148,7 +148,7 @@ export class Game {
     const h = this.W.humanAt(S, x, y), c = this.W.creatureAt(S, x, y);
     if (h && S.underAttack && !(c && c.st !== 'free')) { s.focus = s.focus === h.id ? 0 : h.id; this.audio.ui('tap'); return; }
     if (c) { if (this.sel?.k === 'creature' && this.sel.id === c.id) { S.pet(c); } else { this.select({ k: 'creature', id: c.id }); S.pet(c); } return; }
-    const b = this.W.buildingAt(S, x, y); if (b) { if (b.k === 'ward' && S.underAttack && !b.cd) { S.trigger(b); return; } if (b.k === 'gate' && S.underAttack) { S.toggleGate(b); return; } this.audio.ui('open'); this.select({ k: 'building', id: b.id }); return; }
+    const b = this.W.buildingAt(S, x, y); if (b) { if (b.k === 'ward' && S.underAttack && !b.cd) { S.trigger(b); return; } if (b.k === 'gate' && S.underAttack) { S.toggleGate(b); return; } this.audio.ui('open'); this.select(b.ring ? { k: 'ring' } : { k: 'building', id: b.id }); return; }
     const g = this.W.rig.ground(x, y); if (!g) return this.select(null); if (Math.hypot(g.x, g.z) < 3) { this.audio.ui('open'); return this.select({ k: 'heart' }); }
     const p = POIS.find((q) => Math.hypot(q.x - g.x, q.z - g.z) < 3.6); if (p) { this.audio.ui('open'); return this.select({ k: 'poi', id: p.id }); } if (Math.hypot(g.x - OUTPOST[0], g.z - OUTPOST[1]) < 9) { this.audio.ui('open'); return this.select({ k: 'camp' }); }
     if (this.sel) { this.audio.ui('close'); this.select(null); }

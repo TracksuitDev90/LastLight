@@ -26,10 +26,13 @@ export class Nav {
   cost(c: number, human: boolean) {
     const b = this.base[c]; if (!b) return 0;
     const o = this.occ[c];
-    if (o) { const q = this.hpOf.get(o)!; if (q.k === 'gate' && (!human || q.open)) return 10; if (!human) return 0; return q.built < 1 ? 60 : 90 + q.hp * 0.9; }
+    if (o) { const q = this.hpOf.get(o)!; if (q.k === 'gate' && (!human || q.open)) return 10; if (!human) return q.k === 'wall' ? 24 : 0; return q.built < 1 ? 60 : 90 + q.hp * 0.9; }
     return (this.path[c] ? 7 : b) + this.soft[c];
   }
   walkable(x: number, z: number, human = false) { const c = cellOf(x, z), b = this.base[c]; if (!b) return false; const o = this.occ[c]; if (!o) return true; const q = this.hpOf.get(o)!; return q.k === 'gate' && (!human || q.open); }
+
+  /** Our own walls are no obstacle to an elemental in a hurry: they hop over. Nobody stops on top. */
+  hop(x: number, z: number) { const o = this.occ[cellOf(x, z)]; return !!o && this.hpOf.get(o)?.k === 'wall'; }
 
   find(x: number, z: number, tx: number, tz: number, human: boolean, max = 9000): number[] {
     const start = cellOf(x, z); let goal = cellOf(tx, tz);
