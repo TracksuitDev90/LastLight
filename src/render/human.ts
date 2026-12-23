@@ -22,7 +22,7 @@ export class HumanView {
     for (const n of HNAMES.slice(1)) { const d = HBONES[n], b = new THREE.Bone(), pp = d.parent ? HBONES[d.parent].p : [0, 0, 0]; b.name = n; b.position.set(d.p[0] - pp[0], d.p[1] - pp[1], d.p[2] - pp[2]); this.rest[n] = b.position.clone(); this.bones[d.parent ?? 'root'].add(b); this.bones[n] = b; list.push(b); }
     this.scale = kind === 'warden' ? 2.15 : kind === 'cager' ? 1.2 : kind === 'shield' ? 1.12 : kind === 'scout' ? 0.95 : 1.02;
     this.pivot.add(list[0]); this.root.add(this.pivot); this.root.updateMatrixWorld(true);
-    const sk = new THREE.Skeleton(list); this.mat = paint({ actor: true }); this.line = ink(1.5);
+    const sk = new THREE.Skeleton(list); this.mat = paint({ actor: true }); this.mat.uniforms.uEdge.value.set(1, 0.62, 0.34, 1); this.line = ink(1.5);
     for (const m of [new THREE.SkinnedMesh(g, this.mat), new THREE.SkinnedMesh(g, this.line)]) { m.bind(sk, new THREE.Matrix4()); m.frustumCulled = false; if (m.material === this.mat) { m.castShadow = m.receiveShadow = true; } this.pivot.add(m); }
   }
   hit() { this.flash = 1; }

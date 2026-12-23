@@ -41,9 +41,9 @@ export class Game {
     if (st) { st.humans = []; st.wagons = []; st.shots = []; st.zones = []; st.cages = st.cages.filter((c) => c.held); st.weather = 'clear'; for (const c of st.creatures) if (c.st === 'free' || c.st === 'down') { c.st = 'free'; c.busy = null; c.act = { k: 'idle', t: 0, dur: 1 }; } } else { st = freshState(7); } st.phase = 'dusk'; st.t = 3; st.raid = { waves: [], boss: false, peaceful: true, dirs: [], count: 0 }; this.use(st); const calm = this.S; const step = calm.step.bind(calm); calm.step = (dt: number) => { step(dt); calm.s.t = Math.min(calm.s.t, 9); };
     const r = this.W.rig; r.tyaw = Math.PI / 4; r.look(-5, -5, this.small ? 42 : 30); r.snap(); r.inset = 0; this.ui.title(!!this.save);
   }
-  begin(a: Species, b: Species) { const s = freshState(); this.use(s); this.S.begin(a, b); this.mode = 'intro'; this.introT = 0; this.paused = false; this.speed = 1; const r = this.W.rig; r.look(0, 0, this.small ? 21 : 15); r.inset = 0; this.W.title = 1; this.ui.opening(); void clearSave(); this.save = null; }
+  begin(a: Species, b: Species) { const s = freshState(); this.use(s); this.S.begin(a, b); this.mode = 'intro'; this.introT = 0; this.paused = false; this.speed = 1; const r = this.W.rig; r.look(0, 0, this.small ? 24 : 16); r.snap(); r.inset = 0.12; this.W.title = 1; this.ui.opening(); void clearSave(); this.save = null; }
   resume() { if (!this.save) return; this.use(JSON.parse(this.save.state) as State, this.save.dusk); this.play(); }
-  play() { this.mode = 'play'; this.W.title = 0; const r = this.W.rig; r.look(0, 0, r.home()); this.ui.play(); }
+  play() { if (this.mode === 'intro') this.S.hurryIntro(); this.mode = 'play'; this.W.title = 0; const r = this.W.rig; r.look(0, 0, r.home()); this.ui.play(); }
   store() { if (this.mode !== 'play' || !this.S || this.S.s.over === 'lost') return; const s = this.S.s; this.save = { state: this.S.save(), dusk: this.S.duskSave, meta: { day: s.day, heart: s.heart.lvl, names: this.S.home.map((c) => c.name), when: Date.now(), won: s.bossDone } }; void putSave(this.save); this.saveT = 0; }
   retry() { this.W.reset(); this.S.retry(); this.ui.play(); this.paused = false; this.W.rig.look(0, 0, this.W.rig.home()); }
 
@@ -54,7 +54,7 @@ export class Game {
   frame(dt: number) {
     const S = this.S, s = S.s, held = this.paused || this.hold > 0; let sim = held ? 0 : dt * (this.mode === 'play' ? this.speed : 1); if (s.over === 'lost') sim *= 0.25; if (sim) S.advance(sim); if (this.mode === 'intro') { this.introT += dt; if (this.introT > 15 || !s.creatures.some((c) => c.act.k === 'intro') && this.introT > 14) this.play(); }
     if (S.ev.length) { const ev = S.ev; S.ev = []; if (this.mode !== 'title') this.sounds(ev); this.W.events(ev); this.ui.events(ev); if (ev.some((e) => e.e === 'phase')) this.store(); }
-    this.camera(dt); this.W.battle = S.underAttack; this.W.showPosts = s.phase === 'dusk' && !s.raid.peaceful || (S.underAttack && !!this.sel); this.W.aim = this.aim ? { x: this.aim.x, z: this.aim.z, r: DEF[S.creature(this.aim.id)?.sp ?? 'fire'].range } : null; this.W.selected = this.sel?.k === 'creature' ? (this.sel.id as number) : 0; this.W.grid = this.placing ? 1 : 0; this.W.render(S, dt, sim); this.ui.frame(dt);
+    this.camera(dt); this.W.battle = S.underAttack; this.W.skyAs = this.mode === 'intro' ? { ...s, phase: 'dawn', t: this.introT * 1.75 } : null; this.W.showPosts = s.phase === 'dusk' && !s.raid.peaceful || (S.underAttack && !!this.sel); this.W.aim = this.aim ? { x: this.aim.x, z: this.aim.z, r: DEF[S.creature(this.aim.id)?.sp ?? 'fire'].range } : null; this.W.selected = this.sel?.k === 'creature' ? (this.sel.id as number) : 0; this.W.grid = this.placing ? 1 : 0; this.W.render(S, dt, sim); this.ui.frame(dt);
     const r = this.W.rig, [u] = toUV(r.x, r.z); this.audio.update({ x: r.x, z: r.z, size: r.size, rx: Math.cos(r.yaw), rz: -Math.sin(r.yaw), phase: s.phase, rain: S.raining ? 1 : 0, fight: this.mode === 'play' && S.underAttack && s.victoryT <= 0, peaceful: s.raid.peaceful, stream: Math.max(0, 1 - Math.abs(u - 12) / 26), heart: Math.max(0, 1 - Math.hypot(r.x, r.z) / 20) * U.uNight.value, paused: held && this.mode === 'play', title: this.mode === 'title' }, dt);
     if (this.mode === 'play') { this.saveT += dt; if (this.saveT > 20) this.store(); }
   }
@@ -62,8 +62,8 @@ export class Game {
 
   /* ---------- camera ---------- */
   private camera(dt: number) {
-    const r = this.W.rig, S = this.S; if (this.mode === 'title') { const t = this.W.time; const lift = this.small ? -7.5 : -4; r.tx = lift + Math.sin(t * 0.07) * 1.8; r.tz = lift + Math.cos(t * 0.055) * 1.8; r.ease = 1; return; } if (this.mode === 'intro') { r.ease = 1.1; r.tsize = Math.max(r.min, (this.small ? 21 : 15) - this.introT * (this.small ? 0.35 : 0.28)); return; } r.ease = this.watch ? 1.6 : 9;
-    const cover = this.watch ? 0 : Math.max(0, this.ui.covered() - 70) / r.h; r.inset += (Math.min(0.55, cover) - r.inset) * Math.min(1, dt * 6);
+    const r = this.W.rig, S = this.S; if (this.mode === 'title') { const t = this.W.time; const lift = this.small ? -7.5 : -4; r.tx = lift + Math.sin(t * 0.07) * 1.8; r.tz = lift + Math.cos(t * 0.055) * 1.8; r.ease = 1; return; } if (this.mode === 'intro') { r.ease = 1.1; r.tsize = Math.max(r.min, (this.small ? 24 : 16) - this.introT * (this.small ? 0.68 : 0.36)); return; } r.ease = this.watch ? 1.6 : 9;
+    const cover = this.watch ? 0.16 : Math.max(0, this.ui.covered() - 70) / r.h; r.inset += (Math.min(0.55, cover) - r.inset) * Math.min(1, dt * 6);
     let dx = 0, dy = 0; const K = this.keys; if (K.has('arrowleft') || K.has('a')) dx++; if (K.has('arrowright') || K.has('d')) dx--; if (K.has('arrowup') || K.has('w')) dy++; if (K.has('arrowdown') || K.has('s')) dy--; if (dx || dy) { r.pan(dx * dt * 620, dy * dt * 620); if (this.watch) this.endWatch(); }
     if (this.act === 'none' && (Math.abs(this.vx) > 4 || Math.abs(this.vy) > 4)) { r.pan(this.vx * dt, this.vy * dt); const f = Math.exp(-dt * 5); this.vx *= f; this.vy *= f; }
     if (this.act === 'post' || this.act === 'place') { const p = [...this.ptr.values()][0]; if (p) { const m = 46, ex = p.x < m ? 1 : p.x > r.w - m ? -1 : 0, ey = p.y < m + 30 ? 1 : p.y > r.h - m - 40 ? -1 : 0; if (ex || ey) r.pan(ex * dt * 330, ey * dt * 330); } }

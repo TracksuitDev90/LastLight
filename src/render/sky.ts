@@ -19,7 +19,7 @@ const arr = (c: string | number[]) => (typeof c === 'string' ? hex(c) : c);
 function mixP(a: Pal, b: Pal, t: number): Pal { if (t <= 0) return a; if (t >= 1) return b; return { sun: mixA(arr(a.sun), arr(b.sun), t), shade: mixA(a.shade, b.shade, t), rim: mixA(a.rim, b.rim, t), mist: mixA(arr(a.mist) as number[], arr(b.mist) as number[], t) as unknown as string, top: mixA(arr(a.top) as number[], arr(b.top) as number[], t) as unknown as string, glow: lerp(a.glow, b.glow, t), night: lerp(a.night, b.night, t), az: lerp(a.az, b.az, t), el: lerp(a.el, b.el, t), lamp: lerp(a.lamp, b.lamp, t) }; }
 
 export class Sky {
-  lamp = 0.2; sunDir = new THREE.Vector3(0.4, 0.8, 0.3); private rain = 0; private mist = 0; top = new THREE.Vector3(); aurora = 0; warm = 0;
+  lamp = 0.2; sunDir = new THREE.Vector3(0.4, 0.8, 0.3); private rain = 0; private mist = 0; top = new THREE.Vector3(); aurora = 0; warm = 0; /** Clear this to jump rather than glide. */ cur: Pal | null = null;
   update(s: State, raining: boolean, dt: number) {
     let p: Pal; const t = s.t;
     if (s.phase === 'dawn') p = t < 9 ? mixP(P.night, P.dawn, smooth(0, 9, t)) : mixP(P.dawn, P.day, smooth(14, 26, t) * 0.7);
@@ -28,6 +28,7 @@ export class Sky {
     else p = P.night;
     this.rain += ((raining ? 1 : 0) - this.rain) * Math.min(1, dt * 0.5); if (this.rain > 0.01) p = mixP(p, mixP(P.rain, P.rainn, p.night), this.rain * 0.85);
     const mst = s.weather === 'mist' ? (s.phase === 'dawn' ? 1 : s.phase === 'day' ? smooth(60, 20, t) : 0) : s.phase === 'dawn' ? smooth(24, 4, t) * 0.7 : 0; this.mist += (mst - this.mist) * Math.min(1, dt * 0.6);
+    if (this.cur) p = mixP(this.cur, p, Math.min(1, dt * 2.5)); this.cur = p;
     const v = (u: { value: THREE.Vector3 }, a: string | number[]) => { const q = arr(a); u.value.set(q[0], q[1], q[2]); };
     v(U.uSunCol, p.sun); v(U.uShade, p.shade); v(U.uRim, p.rim); v(U.uMistCol, p.mist); const T = arr(p.top); this.top.set(T[0], T[1], T[2]);
     U.uGlow.value = p.glow; U.uNight.value = p.night; this.lamp = p.lamp; U.uWet.value = s.wet; U.uClear.value = lerp(0.24, -0.02, this.rain) - this.mist * 0.05; U.uMist.value.set(lerp(56, 26, this.mist), lerp(92, 78, this.mist), -2.5, lerp(0.95, 0.85, this.mist)); U.uWind.value.z = lerp(0.8, 1.7, this.rain);

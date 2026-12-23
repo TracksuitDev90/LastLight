@@ -200,6 +200,11 @@ export class Sim {
     remember(this, A, `Found the Heartlight. ${B.name} was already looking at it.`); remember(this, B, `Found the Heartlight. ${A.name} would not stop staring.`);
   }
 
+  /** The opening was skipped: put both friends beside the stone, just about to notice each other. */
+  hurryIntro() {
+    for (const c of this.s.creatures) if (c.act.k === 'intro' && (c.act.stage ?? 0) < 2) { [c.x, c.z] = toXZ((c.act.n ? 1 : -1) * 2.9, -2.4); c.vx = c.vz = 0; c.act.stage = 2; c.act.t = 1; }
+  }
+
   /* ---------- numbers ---------- */
   spec(c: Creature, k: 'dmg' | 'hp' | 'work' | 'rate' | 'area' | 'ward' | 'heal' | 'speed' | 'charge') { let v = 0; for (const id of c.specs) v += DEF[c.sp].specs.find((q) => q.id === id)?.[k] ?? 0; return v; }
   maxHp(c: Creature) { return DEF[c.sp].hp * (1 + 0.075 * (c.level - 1)) * (1 + this.spec(c, 'hp')) * (c.traits.includes('stubborn') ? 1.08 : 1); }

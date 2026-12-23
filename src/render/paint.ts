@@ -183,7 +183,7 @@ export function paint(o: PaintOpts = {}) {
     uniforms: {
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights), ...U,
       ...(o.leaf ? { uLeaf: { value: o.leaf } } : {}),
-      ...(o.actor ? { uTint: { value: new THREE.Vector4(1, 1, 1, 0) }, uFlash: { value: 0 }, uDissolve: { value: 0 }, uFade: { value: 1 }, uOwnGlow: { value: 1 } } : {}),
+      ...(o.actor ? { uTint: { value: new THREE.Vector4(1, 1, 1, 0) }, uFlash: { value: 0 }, uDissolve: { value: 0 }, uFade: { value: 1 }, uOwnGlow: { value: 1 }, uEdge: { value: new THREE.Vector4(0.8, 0.86, 1, 0.3) } } : {}),
       ...(o.uniforms ?? {}),
     },
     vertexShader: /* glsl */ `
@@ -247,7 +247,7 @@ export function paint(o: PaintOpts = {}) {
         varying vec4 vTint;
       #endif
       #ifdef ACTOR
-        uniform vec4 uTint; uniform float uFlash, uDissolve, uFade, uOwnGlow;
+        uniform vec4 uTint; uniform float uFlash, uDissolve, uFade, uOwnGlow; uniform vec4 uEdge;
       #endif
       #include <lights_pars_begin>
       #include <shadowmap_pars_fragment>
@@ -280,6 +280,8 @@ export function paint(o: PaintOpts = {}) {
         vec3 Vw = normalize((vec4(0.,0.,1.,0.)*viewMatrix).xyz);
         vec3 col = paintLight(base,N,P,Vw,getShadowMask(),glow);
         #ifdef ACTOR
+          // A lit edge after dark, so nobody is lost against the grass.
+          float ed = 1.-max(dot(N,Vw),0.); col += uEdge.rgb*uEdge.a*uNight*(ed*ed*.85+.10);
           col = mix(col,vec3(1.),uFlash);
         #endif
         gl_FragColor = vec4(col,1.);

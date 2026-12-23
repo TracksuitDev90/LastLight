@@ -1,7 +1,7 @@
 /** Draws the simulation. Owns the scene; reads state, never changes it. */
 import * as THREE from 'three';
 import type { Sim } from '../sim/sim';
-import type { Building, Creature, Decor, Human, SimEvent } from '../sim/types';
+import type { Building, Creature, Decor, Human, SimEvent, State } from '../sim/types';
 import { BUILDS, isDecor, type DecorKind, type PlaceKind } from '../data/buildings';
 import { DEF, type Species } from '../data/species';
 import { HUMANS } from '../data/humans';
@@ -38,7 +38,7 @@ export class World {
   private leaf = makeLeafAtlas(); private mat: THREE.ShaderMaterial; private low: THREE.ShaderMaterial; private depth = paintDepth(this.leaf); private bg = backdrop(); private heart = new THREE.Group(); private crystal?: THREE.Mesh; private heartKey = ''; private ball?: THREE.Mesh; private ballP = { x: 0, y: 0, z: 0 };
   private theme: Theme = 'wild'; private layoutKey = ''; private nodeKey: number[] = []; private rain: THREE.Mesh; private rainA = 0; private geos = new Map<string, THREE.BufferGeometry>();
   private select = makeRing('#ffffff'); private focusRing = makeRing('#ff5a7a'); private posts = new Map<number, THREE.Mesh>(); selected = 0; aim: { x: number; z: number; r: number } | null = null; private aimR = makeRing('#ffffff'); private aimD = makeRing('#ffffff'); showPosts = false; grid = 0; private poiM = new Map<string, THREE.Mesh>(); quality: Quality; time = 0;
-  ghost: { k: PlaceKind; cx: number; cz: number; ok: boolean; o: THREE.Mesh; rot: number } | null = null; private ghostMat: THREE.ShaderMaterial; private cells: THREE.Mesh; private amb = 0; title = 0; frame = 0;
+  ghost: { k: PlaceKind; cx: number; cz: number; ok: boolean; o: THREE.Mesh; rot: number } | null = null; private ghostMat: THREE.ShaderMaterial; private cells: THREE.Mesh; private amb = 0; title = 0; frame = 0; /** Light the valley as if it were some other time. */ skyAs: State | null = null;
 
   constructor(canvas: HTMLCanvasElement, public q: Quality) {
     this.quality = q; this.r = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', alpha: false }); this.r.outputColorSpace = THREE.LinearSRGBColorSpace; this.r.shadowMap.enabled = true; this.r.shadowMap.type = THREE.PCFShadowMap; this.r.info.autoReset = true;
@@ -72,13 +72,13 @@ export class World {
     const s = S.s; for (const c of s.creatures) { const v = this.cs.get(c.id); if (v) { v.px = c.x; v.pz = c.z; v.pa = c.alt; } } for (const h of s.humans) { const v = this.hs.get(h.id); if (v) { v.px = h.x; v.pz = h.z; } } for (const q of s.shots) { const v = this.shots.get(q.id); if (v) { v.px = q.x; v.py = q.y; v.pz = q.z; } }
     for (const g of s.cages) { const v = this.cages.get('g' + g.id); if (v) { v.px = g.x; v.pz = g.z; } } s.wagons.forEach((w, i) => { const v = this.wagons[i]; if (v) { v.px = w.x; v.pz = w.z; } }); if (s.ball) this.ballP = { x: s.ball.x, y: s.ball.y, z: s.ball.z };
   }
-  reset() { for (const v of this.cs.values()) v.v.dispose(); for (const v of this.hs.values()) v.v.dispose(); this.cs.clear(); this.hs.clear(); for (const v of this.bs.values()) v.g.removeFromParent(); this.bs.clear(); for (const m of this.ds.values()) m.removeFromParent(); this.ds.clear(); this.layoutKey = ''; for (const q of this.shots.values()) q.o.removeFromParent(); this.shots.clear(); for (const m of this.bags.values()) m.removeFromParent(); this.bags.clear(); for (const m of this.cages.values()) m.o.removeFromParent(); this.cages.clear(); this.ball?.removeFromParent(); this.ball = undefined; this.nodeKey = []; for (const w of this.wagons) w.g.removeFromParent(); this.wagons = []; this.heartKey = ''; }
+  reset() { this.sky.cur = null; for (const v of this.cs.values()) v.v.dispose(); for (const v of this.hs.values()) v.v.dispose(); this.cs.clear(); this.hs.clear(); for (const v of this.bs.values()) v.g.removeFromParent(); this.bs.clear(); for (const m of this.ds.values()) m.removeFromParent(); this.ds.clear(); this.layoutKey = ''; for (const q of this.shots.values()) q.o.removeFromParent(); this.shots.clear(); for (const m of this.bags.values()) m.removeFromParent(); this.bags.clear(); for (const m of this.cages.values()) m.o.removeFromParent(); this.cages.clear(); this.ball?.removeFromParent(); this.ball = undefined; this.nodeKey = []; for (const w of this.wagons) w.g.removeFromParent(); this.wagons = []; this.heartKey = ''; }
 
   events(ev: SimEvent[]) { for (const e of ev) { if (e.e === 'fx') this.fx.event(e); else if (e.e === 'hit') { if (e.human) this.hs.get(e.id)?.v.hit(); else this.cs.get(e.id)?.v.hit(); } } }
 
   /* ---------- frame ---------- */
   render(S: Sim, dt: number, simDt: number) {
-    const s = S.s, a = clamp(S.alpha), U_ = U; this.time += dt; this.frame++; U_.uTime.value = this.time; this.fx.lights.length = 0; this.sky.update(s, S.raining, dt); U_.uHeart.value.set(0, 0, S.light, 1); groundU.uGrid.value += (this.grid - groundU.uGrid.value) * damp(8, dt);
+    const s = S.s, a = clamp(S.alpha), U_ = U; this.time += dt; this.frame++; U_.uTime.value = this.time; this.fx.lights.length = 0; this.sky.update(this.skyAs ?? s, S.raining, dt); U_.uHeart.value.set(0, 0, S.light, 1); groundU.uGrid.value += (this.grid - groundU.uGrid.value) * damp(8, dt);
     this.rig.shake = Math.max(this.rig.shake, this.fx.shake); this.fx.shake = 0; this.rig.update(dt); const cam = this.rig.cam; this.fx.right.setFromMatrixColumn(cam.matrixWorld, 0); this.fx.fwd.set(Math.sin(this.rig.yaw), 0, Math.cos(this.rig.yaw));
     const bgU = (this.bg.material as THREE.ShaderMaterial).uniforms; bgU.uTop.value.copy(this.sky.top); bgU.uAurora.value = this.sky.aurora; bgU.uAsp.value = this.rig.w / this.rig.h; bgU.uOff.value.set((this.rig.x * Math.cos(this.rig.yaw) - this.rig.z * Math.sin(this.rig.yaw)) * 0.006, -(this.rig.x * Math.sin(this.rig.yaw) + this.rig.z * Math.cos(this.rig.yaw)) * 0.004);
     this.tags.begin(); this.layout(S, dt); this.creatures(S, a, simDt, dt); this.humans(S, a, simDt); this.things(S, a, dt); this.fx.zones(s.zones, simDt || 1e-6); this.ambient(S, dt); this.fx.update(simDt > 0 ? Math.min(simDt, 0.08) : dt * 0.15); this.tags.end(); this.lamps(S); this.markers(S, dt);
@@ -234,6 +234,8 @@ export class World {
       for (const v of this.bs.values()) { if (v.b.built < 1) continue; const p = v.g.position; if (v.b.k === 'shelter') add(p.x + Math.sin(v.g.rotation.y) * 2.2, p.y + 0.9, p.z + Math.cos(v.g.rotation.y) * 2.2, 4.4, [0.95 * k * fl, 0.62 * k, 0.3 * k]); if (v.b.k === 'workshop') add(p.x + Math.sin(v.g.rotation.y) * 2, p.y + 1, p.z + Math.cos(v.g.rotation.y) * 2, 4.4, [1 * k * fl, 0.5 * k, 0.24 * k]); if (v.b.k === 'ward' && !v.b.cd) add(p.x, p.y + 1.4, p.z, 3.6, [0.25 * k, 0.7 * k, 0.8 * k]); }
       for (const c of s.creatures) { const v = this.cs.get(c.id); if (!v || c.st === 'down') continue; const p = v.v.root.position; if (c.sp === 'fire') add(p.x, p.y + 0.9, p.z, 4.2, [1 * k * fl, 0.55 * k, 0.24 * k], -4); if (c.sp === 'magma') add(p.x, p.y + 1.1, p.z, 4.4, [1 * k * fl, 0.42 * k, 0.2 * k], -4); if (c.sp === 'fog') add(p.x, p.y + 0.7, p.z, 3, [0.25 * k, 0.75 * k, 0.55 * k]); if (c.sp === 'storm') add(p.x, p.y + 0.8, p.z, 3, [0.6 * k, 0.55 * k, 0.3 * k]); }
       const [ox, oz] = OUTPOST; add(ox - 9.6, floorAt(ox, oz) + 2.2, oz + 2.6, 6, [0.25 * k, 0.75 * k, 0.9 * k]); add(ox + 3, floorAt(ox, oz) + 1.4, oz - 2, 7, [0.95 * k * fl, 0.55 * k, 0.3 * k]); for (const w of s.wagons) if (!w.out) add(w.x, floorAt(w.x, w.z) + 2, w.z, 5, [0.25 * k, 0.75 * k, 0.9 * k]);
+      // Every third raider carries a light.
+      for (const h of s.humans) if (h.id % 3 === 0 && h.kind !== 'warden' && h.st !== 'guard' && h.st !== 'gone') add(h.x + Math.cos(h.yaw) * 0.4, floorAt(h.x, h.z) + 1.1, h.z - Math.sin(h.yaw) * 0.4, 3.8, [0.95 * k * fl, 0.55 * k, 0.26 * k], -2);
       const wd = s.humans.find((h) => h.kind === 'warden' && h.st !== 'gone'); if (wd) add(wd.x, floorAt(wd.x, wd.z) + 2.6, wd.z, 6, [0.9 * k, 0.3 * k, 0.75 * k], -8);
       for (const p of POIS) { const c = ({ shrine: [0.9, 0.75, 0.5], vents: [1, 0.45, 0.2], hollow: [0.3, 0.8, 0.65], crag: [0.8, 0.75, 0.35], grove: [0.95, 0.7, 0.55] } as Record<string, number[]>)[p.id]; add(p.x, floorAt(p.x, p.z) + 1.4, p.z, 5.5, c.map((v) => v * k * 0.8) as [number, number, number]); }
     }
