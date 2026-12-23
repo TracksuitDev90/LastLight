@@ -14,7 +14,7 @@ const R = Math.random;
 
 /* ---------- sheets: living shapes that always face you ---------- */
 /** What a sheet draws. Everything has a hard painted edge one pixel wide. */
-export const SK = { flame: 0, drop: 1, mist: 2, haze: 3, arc: 4, fly: 5, wisp: 6, leaf: 7, crest: 8, smoke: 9, rays: 10, blade: 11 } as const;
+export const SK = { flame: 0, drop: 1, mist: 2, haze: 3, arc: 4, fly: 5, wisp: 6, leaf: 7, crest: 8, smoke: 9, rays: 10, blade: 11, vine: 12 } as const;
 export interface Sheet { k: number; x: number; y: number; z: number; w: number; h: number; c: C3; c2?: C3; a?: number; rot?: number; seed?: number; p?: number; lean?: number; near?: number }
 interface Lasting extends Sheet { t: number; life: number; vx: number; vy: number; vz: number; grow: number }
 
@@ -26,7 +26,7 @@ export class Sheets {
       transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, uniforms: { ...U },
       // i0 position+width, i1 height,rotation,kind,seed, i2 colour+alpha, i3 second colour+param, i4 lean, towards-camera offset
       vertexShader: /* glsl */ `attribute vec4 i0,i1,i2,i3,i4; varying vec2 q; varying vec4 c,d; varying float k,s; varying vec2 sz;
-        void main(){ k=floor(i1.z+.5); s=i1.w; c=i2; d=i3; q=vec2(position.x,position.y); sz=vec2(i0.w,i1.x); vec2 p; bool up=k<.5||k==3.||k==4.||k==8.||k==9.||k==11.;
+        void main(){ k=floor(i1.z+.5); s=i1.w; c=i2; d=i3; q=vec2(position.x,position.y); sz=vec2(i0.w,i1.x); vec2 p; bool up=k<.5||k==3.||k==4.||k==8.||k==9.||k==11.||k==12.;
           if(up) p=vec2(position.x*i0.w, position.y*i1.x); else { q.y=position.y*2.-1.; p=vec2(position.x*i0.w,q.y*i1.x); }
           p.x+=i4.x*position.y*position.y; float a=i1.y; p=mat2(cos(a),sin(a),-sin(a),cos(a))*p; vec4 m=viewMatrix*vec4(i0.xyz,1.); m.xy+=p; m.z+=i4.y; gl_Position=projectionMatrix*m; }`,
       fragmentShader: /* glsl */ `uniform float uTime,uNight; uniform vec3 uSunCol,uShade; uniform sampler2D uTex; varying vec2 q; varying vec4 c,d; varying float k,s; varying vec2 sz;
@@ -62,6 +62,8 @@ export class Sheets {
             float t=uTime*.5+s*11.; float n=vn(vec2(q.x*1.8+s*9.,q.y*3.2-t*2.6)), n2=vn(vec2(q.x*3.5,q.y*5.-t*3.4+s*7.)); float x=q.x+sin(q.y*5.-t*3.)*.24*q.y; float f=(.16+.50*q.y)-abs(x)+(n-.5)*.7*(.25+q.y); f-=smoothstep(.45,1.,q.y+(n2-.5)*.6)*.8; float o=cut(.10,f); if(o<.01) discard; col=mix(d.rgb,c.rgb,cut(.26,f)); col*=lit; a=o*c.a*(1.-q.y*.35); }
           else if(k<10.5){ // short rays, for something waking up
             float r=length(q), an=atan(q.y,q.x); float sp=abs(sin(an*4.+uTime*.7+s*5.)); a=cut(.86-.3*r,sp)*(1.-cut(.92,r))*cut(.45,r)*c.a; if(a<.01) discard; add=.6; }
+          else if(k>11.5){ // a shoot, curling up out of the ground with leaves on it
+            float y=q.y, b=sin(y*4.2+s*21.)*.42*y+(s-.5)*.5*y; float x=q.x-b; float f=(.15*(1.-y)+.025)-abs(x); float o=cut(.0,f)*(1.-cut(.985,y)); col=mix(d.rgb*.62,d.rgb,cut(.045,f)); for(int i=0;i<4;i++){ float ly=.26+.2*float(i), sd=mod(float(i),2.)*2.-1., bx=sin(ly*4.2+s*21.)*.42*ly+(s-.5)*.5*ly; vec2 u=vec2((q.x-bx)*sd,(y-ly)*sz.y/max(sz.x,.01)); u=mat2(.88,-.47,.47,.88)*u; float L=.52-.07*float(i); float t=clamp(u.x/L,0.,1.); float lf=.30*sqrt(t)*(1.-t)*1.5-abs(u.y); if(u.x>0.&&u.x<L&&lf>0.){ o=1.; col=mix(c.rgb*.78,c.rgb,step(0.,u.y)); col=mix(col,vec3(1.,1.,.8),(1.-cut(.02,abs(u.y)))*.5); } } if(o<.01) discard; col*=lit; a=o*c.a; }
           else { // one blade of air: a crescent
             float r=length(q-vec2(0.,-.55)), i=length(q-vec2(0.,-.78)); a=(1.-cut(1.15,r))*cut(1.10,i)*cut(.35,q.y+.35); if(a<.01) discard; col=mix(c.rgb,vec3(1.),cut(1.05,r)); a*=c.a; add=.2; }
           gl_FragColor=vec4(col*a,a*(1.-add)); }`,
@@ -76,7 +78,7 @@ export class Sheets {
   /** Leaves a sheet behind that lives by itself for a moment. */
   drop(s: Sheet & { life: number; vx?: number; vy?: number; vz?: number; grow?: number }) { if (this.last.length > 140) this.last.shift(); this.last.push({ vx: 0, vy: 0, vz: 0, grow: 0, ...s, t: 0 }); }
   end(dt: number) {
-    for (let i = this.last.length - 1; i >= 0; i--) { const s = this.last[i]; s.t += dt; if (s.t >= s.life) { this.last.splice(i, 1); continue; } s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt; const k = s.t / s.life, g = 1 + s.grow * k, f = Math.min(1, s.t * 9) * Math.min(1, (1 - k) * 2.2); this.add(s.k === SK.flame ? { ...s, w: s.w * g * (0.5 + 0.5 * f), h: s.h * g * f } : { ...s, w: s.w * g, h: s.h * g, a: (s.a ?? 1) * f }); }
+    for (let i = this.last.length - 1; i >= 0; i--) { const s = this.last[i]; s.t += dt; if (s.t >= s.life) { this.last.splice(i, 1); continue; } s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt; const k = s.t / s.life, g = 1 + s.grow * k, f = Math.min(1, s.t * 9) * Math.min(1, (1 - k) * 2.2); this.add(s.k === SK.flame || s.k === SK.vine ? { ...s, w: s.w * g * (0.5 + 0.5 * f), h: s.h * g * f } : { ...s, w: s.w * g, h: s.h * g, a: (s.a ?? 1) * f }); }
     this.geo.instanceCount = this.n; this.mesh.visible = this.n > 0; for (const a of this.A) { a.clearUpdateRanges(); a.addUpdateRange(0, this.n * 4); a.needsUpdate = true; }
   }
 }

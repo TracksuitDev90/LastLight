@@ -21,22 +21,26 @@ npm run build      # type-checks, then writes a static site to dist/
 | | Touch | Mouse and keyboard |
 |---|---|---|
 | Look around | drag, pinch | drag, wheel, `WASD` or arrows |
-| Turn the valley | turn button | `Q` `E` |
+| Turn the valley | twist with two fingers, or the turn button while paused | `Q` `E` |
 | Meet someone | tap them | click them |
 | Give them a job or a place to stand | drag them onto it | drag them onto it |
 | Build | Build button | `B` |
 | Just watch | eye button | `V` |
-| Journal | book button | `J` |
-| Pause, speed | bar at the bottom | `Space`, `1` `2` `3` |
+| Journal | Journal button | `J` |
+| Build the wall | hold the wall button | hold the wall button |
+| Fight: choose a friend, then a move | tap a portrait, tap a move | `1` to `8`, then `Z` `X` `C` |
+| Aim a move yourself | drag it off the button | drag it off the button |
+| Pause, speed | bar at the bottom | `Space`, `1` `2` `3` (outside a fight) |
+| Settings | gear, while paused | gear, while paused |
 
 It saves by itself, in this browser only.
 
 ## What is in it
 
-- **Eight elementals.** Fire, Water, Earth and Wind can be chosen at the start. Nature, Fog, Storm and Magma, and whichever two you did not pick, turn up when the valley suits them. Each has a passive, a combat ability, an ultimate at level 5, and specialities at 8 and 15.
+- **Eight elementals.** Fire, Water, Earth and Wind can be chosen at the start. Nature, Fog, Storm and Magma, and whichever two you did not pick, turn up when the valley suits them. Each has a passive, an everyday attack, two chosen moves, an ultimate at level 5, and specialities at 8 and 15.
 - **Friendships and moods** that come from what they do together: splashing, naps, sheltering from rain, sulking on a roof, standing at the bridge when someone has been taken.
-- **Eight buildings** (nine with gates), eight small comforts, four settlement levels.
-- **Fourteen combinations** that follow from the physics of the valley, such as lightning in water or fire on roots. Nothing announces them until they happen.
+- **Eight buildings**, eight small comforts, four settlement levels, and a wall that plans itself around the edge of the light and goes up as you bring supplies to it.
+- **Combinations.** Everyday attacks leave their element on people. A move from a different element sets the pair off: 28 pairs, each with its own effect. Three different elements in a row end in a finale, and there are 336 named runs to find. Repeating a pair makes it weaker for a while, new ones are stronger, and people prepare for whatever hurt them most last time. Keep up to four runs and replay them with one tap, or try things out on straw folk by day.
 - **Five kinds of raider and the Warden.** People are only ever sent home. Creatures are only ever caught, never killed, and you can go and get them back.
 
 A day and night last about five and a half minutes.
@@ -46,7 +50,7 @@ A day and night last about five and a half minutes.
 | | |
 |---|---|
 | `src/sim` | The whole game with no graphics: fixed 30 Hz step, seeded randomness, plain JSON state. `bot.ts` plays it by itself. |
-| `src/data` | Numbers and words for species, buildings, people and combinations. Balance lives here. |
+| `src/data` | Numbers and words for species, moves, buildings, people and combinations. Balance lives here. |
 | `src/render` | three.js. Models are generated in code (`models/`), lighting is in `paint.ts`, `world.ts` turns the simulation into a picture. |
 | `src/ui` | HTML and CSS over the canvas. Everything it says is in `words.ts`. |
 | `src/audio` | Music and sound, synthesised as it plays. There are no audio files. |
@@ -56,6 +60,7 @@ Rapier handles boulders, debris and people being thrown about. If WebAssembly is
 ```sh
 npm test                    # rules, saving, retrying, what the interface asks for
 npm run balance -- 13 1     # the bot plays all six starting pairs for 13 days
+npm run balance -- 13 1 --moves=none   # the same, never choosing a move
 ```
 
 For looking at things: `gallery.html` shows the models, and `stage.html?pair=fire,water&day=6&phase=night&t=30` opens the valley at any moment.

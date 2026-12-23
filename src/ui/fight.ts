@@ -6,6 +6,7 @@ import { SYNERGIES, pairOf } from '../data/synergies';
 import { STRENGTH, CHAIN_T, active, aimFor, blocked, freshOf, player, playTune, tuneWait, uniq, type Aim, type Kept, type Slot, type Step } from '../sim/combat';
 import { floorAt } from '../sim/terrain';
 import type { Creature, SimEvent } from '../sim/types';
+import { doing } from './words';
 import type { UI } from './ui';
 import type { Game } from '../game';
 
@@ -22,9 +23,9 @@ export class FightUI {
 
   /** Is anybody about to need these? */
   private want() { const S = this.S, s = S.s; return !this.g.watch && !this.g.placing && (this.f.practice || (S.underAttack && s.victoryT <= 0)); }
-  choose(id: number) { const again = this.pick === id; this.pick = id; const c = this.S.creature(id); if (c) { if (again || Math.hypot(c.x - this.g.W.rig.tx, c.z - this.g.W.rig.tz) > this.g.W.rig.size * 0.55) this.g.fly(c.x, c.z); this.g.audio.voice(c.sp, 'chirp'); } this.g.sel = null; this.ui.live(); }
+  choose(id: number) { const c = this.S.creature(id); if (c && (c.st !== 'free' || c.busy)) { this.ui.snd('no'); this.ui.whisper(`${c.name}: ${doing(this.S, c)}`); return; } const again = this.pick === id; this.pick = id; if (c) { if (again) this.g.fly(c.x, c.z); this.g.audio.voice(c.sp, 'chirp'); } this.g.sel = null; this.ui.live(); }
   nth(i: number) { const c = this.S.home[i]; if (c) this.choose(c.id); }
-  cast(m: Slot, x?: number, z?: number) { const c = this.S.creature(this.pick); if (!c) return; if (this.S.use(c, m, x, z)) { navigator.vibrate?.(10); this.f.last = undefined; } else { this.ui.snd('no'); const w = blocked(this.S, c, m); if (!w) this.ui.whisper(`Nobody ${c.name} can reach yet.`); } this.ui.live(); }
+  cast(m: Slot, x?: number, z?: number) { const c = this.S.creature(this.pick); if (!c) return; const to = x === undefined ? aimFor(this.S, c, m) : null; if (this.S.use(c, m, x, z)) { if (to) { const q = this.g.W.rig.screen(to.x, floorAt(to.x, to.z), to.z), top = this.ui.dock.getBoundingClientRect().top; if (q.x < 10 || q.x > innerWidth - 10 || q.y < 60 || q.y > top) this.g.fly(to.x, to.z); } navigator.vibrate?.(10); this.f.last = undefined; } else { this.ui.snd('no'); const w = blocked(this.S, c, m); if (!w) this.ui.whisper(`Nobody ${c.name} can reach yet.`); } this.ui.live(); }
 
   private aim(c: Creature, m: Slot) { const k = c.id + '-' + m; if (!this.aims.has(k)) this.aims.set(k, aimFor(this.S, c, m)); return this.aims.get(k)!; }
   /** What this friend could set off right now, if anything. */
@@ -46,13 +47,13 @@ export class FightUI {
   /** Tap to let them choose the spot. Drag off the button to choose it yourself; time slows down while you do. */
   private hold(el: HTMLElement, m: Slot) {
     let sx = 0, sy = 0, down = false, drag = false; const stop = () => { down = false; if (drag) setTimeout(() => (drag = false), 0); this.g.aiming = null; el.classList.remove('aim'); };
-    el.addEventListener('pointerdown', (e) => { if (e.button) return; down = true; drag = false; sx = e.clientX; sy = e.clientY; this.g.audio.start(); const c = this.S.creature(this.pick), a = c && !blocked(this.S, c, m) && m !== 2 ? this.aim(c, m) : null; if (a) this.g.hint = { x: a.x, z: a.z, r: MOVES[c!.sp][m as 0 | 1].shape === 'burst' ? MOVES[c!.sp][m as 0 | 1].r : 1, t: 0.6 }; });
-    el.addEventListener('pointermove', (e) => { if (!down || m === 2) return; const c = this.S.creature(this.pick); if (!c || (!drag && (Math.hypot(e.clientX - sx, e.clientY - sy) < 16 || blocked(this.S, c, m)))) return; if (!drag) { drag = true; el.setPointerCapture(e.pointerId); el.classList.add('aim'); } const D = MOVES[c.sp][m], q = this.g.W.rig.ground(e.clientX, e.clientY - (e.pointerType === 'touch' ? 52 : 0)); if (q) this.g.aiming = { x: q.x, z: q.z, r: D.shape === 'burst' ? D.r : 1.1, id: c.id }; });
-    el.addEventListener('pointerup', (e) => { const a = this.g.aiming; if (drag && a && e.clientY < this.el.getBoundingClientRect().top) this.cast(m, a.x, a.z); stop(); }); el.addEventListener('pointercancel', stop); el.addEventListener('click', () => { if (!drag) this.cast(m); }); el.addEventListener('contextmenu', (e) => e.preventDefault());
+    el.addEventListener('pointerdown', (e) => { if (e.button) return; down = true; drag = false; sx = e.clientX; sy = e.clientY; this.g.audio.start(); const c = this.S.creature(this.pick), a = c && !blocked(this.S, c, m) && m !== 2 ? this.aim(c, m) : null; if (a) this.g.hint = { x: a.x, z: a.z, r: MOVES[c!.sp][m as 0 | 1].shape === 'burst' ? MOVES[c!.sp][m as 0 | 1].r : 1, sp: c!.sp, t: 0.6 }; });
+    el.addEventListener('pointermove', (e) => { if (!down || m === 2) return; const c = this.S.creature(this.pick); if (!c || (!drag && (Math.hypot(e.clientX - sx, e.clientY - sy) < 16 || blocked(this.S, c, m)))) return; if (!drag) { drag = true; el.setPointerCapture(e.pointerId); el.classList.add('aim'); } const D = MOVES[c.sp][m], q = this.g.W.rig.ground(e.clientX, e.clientY - (e.pointerType === 'touch' ? 52 : 0)); if (q) this.g.aiming = { x: q.x, z: q.z, r: D.shape === 'burst' ? D.r : 1.1, sp: c.sp }; });
+    el.addEventListener('pointerup', (e) => { const a = this.g.aiming; if (drag && a && !document.elementFromPoint(e.clientX, e.clientY)?.closest('.dock')) this.cast(m, a.x, a.z); stop(); }); el.addEventListener('pointercancel', stop); el.addEventListener('click', () => { if (!drag) this.cast(m); }); el.addEventListener('contextmenu', (e) => e.preventDefault());
   }
   private drawCard(c: Creature, q: Card) {
     const S = this.S, m = q.m, why = blocked(S, c, m), a = why || c.order ? null : this.aim(c, m), pair = m !== 2 ? a?.pair : undefined, cd = m === 2 ? 1 - c.charge : Math.min(1, (c.mv?.[m] ?? 0) / MOVES[c.sp][m].cd); q.ring.style.setProperty('--k', String(1 - cd)); q.el.classList.toggle('off', !!why); q.el.classList.toggle('hot', !!pair); q.el.classList.toggle('lit', m === 2 && !why); q.el.setAttribute('aria-disabled', String(!!why)); if (pair) q.el.style.setProperty('--a', DEF[pair.a === c.sp ? pair.b : pair.a].color);
-    let t = ''; if (c.order?.m === m) t = c.order.hold ? 'Waiting' : 'On the way'; else if (why) t = m === 2 && c.level >= 5 ? `${why} ready` : why; else if (m === 2) t = this.f.practice ? 'Not on the straw folk' : 'Ready'; else if (pair) { const known = S.s.synergies.includes(pair.id), els = this.f.chain ? uniq(this.f.chain.els) : [], fin = els.length >= 2 && !els.includes(c.sp); t = fin ? FINALE[c.sp].name : known ? pair.name + (freshOf(S, pair.id) < 0.55 ? ', again' : '') : 'Something new'; } else t = a ? (a.n > 1 ? `Hits ${a.n}` : 'Hits one') : 'Out of reach'; text(q.sub, t); text(q.num, a && m !== 2 && a.n > 1 ? String(a.n) : '');
+    let t = ''; if (c.order?.m === m) t = c.order.hold ? 'Waiting' : 'On the way'; else if (why) t = m === 2 && c.level >= 5 ? `${why} ready` : why; else if (m === 2) t = this.f.practice ? 'Not on the straw folk' : 'Ready'; else if (pair) { const known = S.s.synergies.includes(pair.id), els = this.f.chain ? uniq(this.f.chain.els) : [], fin = els.length >= 2 && !els.includes(c.sp); t = fin ? FINALE[c.sp].name : known ? pair.name + (freshOf(S, pair.id) < 0.55 ? ', again' : '') : 'Something new'; } else t = a ? (a.n > 1 ? `Hits ${a.n}` : 'Hits one') : 'Out of reach'; text(q.sub, t); text(q.num, a && pair && a.n > 1 ? String(a.n) : '');
   }
   private drawChain() {
     const ch = this.f.chain, l = this.f.last; this.chain.hidden = !ch; if (ch) {
