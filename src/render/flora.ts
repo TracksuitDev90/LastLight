@@ -4,7 +4,7 @@ import { Rng, noise2, hex } from '../core/math';
 import { getValley, heightAt, roadDist, streamDist, toXZ, edgeR, POIS, OUTPOST } from '../sim/terrain';
 import { paint, paintDepth } from './paint';
 import { Scatter, type Item } from './scatter';
-import { tree, small, tuft, flower, boulder, type SmallKind, type TreeKind } from './models/plants';
+import { tree, small, tuft, flower, boulder, sprig, litter, type SmallKind, type TreeKind } from './models/plants';
 import { ruin } from './models/buildings';
 import { Builder } from './geo';
 
@@ -42,7 +42,17 @@ export class Flora {
       grass.push({ x, y: y - 0.03, z, s: rng.range(0.7, 1.25) * (0.8 + cl * 0.5), r: rng.range(0, 6.28), tint: [c[0] * k, c[1] * k, c[2] * k, 1] });
       if (cl > 0.62 && rng.chance(0.2)) { const f = FC[Math.floor(noise2(u * 0.12, v * 0.12, 40) * 4.99)]; fl.push({ x: x + 0.3, y: y - 0.02, z, s: rng.range(0.8, 1.35), r: rng.range(0, 6.28), tint: [f[0], f[1], f[2], 1] }); }
     }
-    const up = 'N=normalize(vN); if(N.y<0.) N=-N;'; add(tuft(), paint({ double: true, sway: true, surface: up, inst: true }), grass, { grass: true, max: 6500 }); add(flower(), paint({ double: true, sway: true, surface: up, inst: true }), fl, { grass: true, max: 900 });
+    // Short lawn everywhere the ground is open, thinning towards the paths.
+    const lawn: Item[] = []; for (let i = 0; i < 40000 && lawn.length < 24000; i++) {
+      const a = rng.range(0, 6.283), r = 53 * Math.sqrt(rng.next()), u = Math.cos(a) * r, v = Math.sin(a) * r; if (r < 3.4 || r > edgeR(u, v) - 1 || roadDist(u, v) < 1.55 || streamDist(u, v) < 3.5) continue; const [x, z] = toXZ(u, v); if (Math.hypot(x - OUTPOST[0], z - OUTPOST[1]) < 5) continue;
+      const c = blade(u, v, rng.range(-0.1, 0.1)), k = rng.range(0.92, 1.28); lawn.push({ x, y: heightAt(x, z), z, s: rng.range(0.8, 1.5), r: rng.range(0, 6.28), tint: [c[0] * k, c[1] * k, c[2] * k, 1] });
+    }
+    // Pebbles gather along paths and banks; every tree stands in its own fallen leaves.
+    const peb: Item[] = [], fallen: Item[] = []; for (let i = 0; i < 16000 && peb.length < 1500; i++) { const a = rng.range(0, 6.283), r = 50 * Math.sqrt(rng.next()), u = Math.cos(a) * r, v = Math.sin(a) * r, rd = roadDist(u, v), sd = streamDist(u, v); if (r > edgeR(u, v) - 1 || !(rd > 0.7 && rd < 2.1 || sd > 3.2 && sd < 4.5)) continue; const [x, z] = toXZ(u, v), k = rng.range(0.62, 0.95); peb.push({ x, y: heightAt(x, z) - 0.01, z, s: rng.range(0.5, 1.5) * (sd < 5 ? 1.35 : 0.85), r: rng.range(0, 6.28), tint: [k, k * 0.95, k * 1.08, 1] }); }
+    const FALL: Record<string, string> = { rose: '#ff9fce', crimson: '#f0467f', violet: '#c78bff', azure: '#8fc4ff', amber: '#ffb63d', lime: '#c6ea3c', teal: '#5fd6af', willow: '#bfe84a', shelf: '#ff9d4a' };
+    for (const t of V.trees) { const h = FALL[t.kind]; if (!h) continue; const c = hex(h); for (let i = 0; i < 11; i++) { const a = rng.range(0, 6.283), d = t.s * (0.5 + 2.7 * Math.sqrt(rng.next())), x = t.x + Math.cos(a) * d, z = t.z + Math.sin(a) * d, k = rng.range(0.8, 1.08); fallen.push({ x, y: heightAt(x, z) + 0.01, z, s: rng.range(0.7, 1.35), r: rng.range(0, 6.28), tint: [c[0] * k, c[1] * k, c[2] * k, 1] }); } }
+    const flat = paint({ double: true, inst: true, plain: true }); add(litter('stone'), rockM, peb, { grass: true, max: 700 }); add(litter('leaf'), flat, fallen, { grass: true, max: 1100 });
+    const up = 'N=normalize(vN); if(N.y<0.) N=-N;'; add(tuft(), paint({ double: true, sway: true, surface: up, inst: true }), grass, { grass: true, max: 6500 }); add(sprig(), paint({ double: true, sway: true, surface: up, inst: true }), lawn, { grass: true, max: 11000 }); add(flower(), paint({ double: true, sway: true, surface: up, inst: true }), fl, { grass: true, max: 900 });
   }
   /** Hide meadow under buildings, and trees that have been cleared. */
   mask(cleared: number[], solid: (x: number, z: number) => boolean) { this.trees.forEach((t, i) => (t.hide = cleared.includes(i))); for (const q of this.sets) if (q.grass) for (const it of q.s.items) it.hide = solid(it.x, it.z); this.touch(); }
@@ -54,5 +64,8 @@ export class Flora {
     const fx = Math.sin(yaw), fz = Math.cos(yaw), pad = 9 + Math.abs(Math.sin(yaw * 2) * 0); for (const q of this.sets) if (moved || q.s.dirty) q.s.cull(this.cx, this.cz, fx, fz, q.grass ? w + 2.5 : w + pad, q.grass ? h + 3 : h + pad, q.grass ? density : 1);
   }
 }
+/** The meadow's own colour at a point: violet, green or gold. */
+function blade(u: number, v: number, j: number) { const G = MEADOW; let b = 0.52 + (noise2(u * 0.055 + 3, v * 0.055 + 8, 21) - 0.5) * 0.55 - sm2(14, 40, -u) * 0.42 + sm2(20, 34, v) * 0.36 - sm2(18, 40, -v) * 0.22; b = Math.max(0, Math.min(1, b + j)); return b < 0.5 ? mix(G[0], G[1], b * 2) : mix(G[1], G[2], b * 2 - 1); }
+const MEADOW = [hex('#8478de'), hex('#58b85a'), hex('#d8bd4c')];
 const sm2 = (a: number, b: number, t: number) => { const q = Math.max(0, Math.min(1, (t - a) / (b - a))); return q * q * (3 - 2 * q); };
 const mix = (a: number[], b: number[], t: number): [number, number, number] => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];

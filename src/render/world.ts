@@ -8,7 +8,9 @@ import { HUMANS } from '../data/humans';
 import { DIRS, HALF, OUTPOST, POIS, floorAt, spawnAt, waterDepth, toXZ } from '../sim/terrain';
 import { getValley } from '../sim/terrain';
 import { angDiff, clamp, damp, hex, smooth, TAU } from '../core/math';
-import { LAMPS, FOCI, U, makeBrushTexture, makeLeafAtlas, paint, paintDepth } from './paint';
+import { LAMPS, FOCI, U, makeBrushTexture, makeDetailTexture, makeLeafAtlas, paint, paintDepth } from './paint';
+import { Post } from './post';
+import { Drift } from './drift';
 import { backdrop, bridge, groundU, islands, landmark, pondGeo, pondMat, terrain, water } from './terrain-mesh';
 import { Flora } from './flora';
 import { Sky } from './sky';
@@ -22,8 +24,15 @@ import { building, decor, heartBase, heartCrystal, scaffold, type Theme } from '
 import { cageGeo, tentGeo, wagonGeo, wheelGeo, coil } from './models/humans';
 import { Builder } from './geo';
 
-export interface Quality { dpr: number; shadow: number; grass: number; particles: number }
-export const QUALITY: Record<'high' | 'medium' | 'low', Quality> = { high: { dpr: 2, shadow: 2048, grass: 1, particles: 900 }, medium: { dpr: 1.5, shadow: 1536, grass: 0.62, particles: 600 }, low: { dpr: 1, shadow: 1024, grass: 0.35, particles: 320 } };
+/** `dpr` is the resolution the valley is drawn at; it is always rebuilt at the screen's own (see post.ts). `sun` redraws shadows every nth frame. */
+export interface Quality { dpr: number; shadow: number; grass: number; particles: number; msaa: number; sun: number }
+export const QUALITY: Record<'high' | 'medium' | 'low', Quality> = {
+  high: { dpr: 3, shadow: 2048, grass: 1, particles: 1100, msaa: 4, sun: 1 },
+  medium: { dpr: 2.25, shadow: 1536, grass: 0.75, particles: 760, msaa: 4, sun: 2 },
+  low: { dpr: 1.75, shadow: 1024, grass: 0.5, particles: 420, msaa: 4, sun: 2 },
+};
+/** Above this many pixels nobody can see the difference, and every phone can feel it. */
+const MAX_OUT = 4.2e6, MAX_IN = 3.3e6;
 
 interface Track { px: number; pz: number; pa: number; seen: number }
 interface CV extends Track { v: CreatureView; alpha: number; steps: number }
@@ -32,7 +41,7 @@ interface BV { b: Building; g: THREE.Group; key: string; body: THREE.Mesh; scaf?
 const tmp = new THREE.Vector3();
 
 export class World {
-  r: THREE.WebGLRenderer; scene = new THREE.Scene(); rig = new Rig(); sky = new Sky(); fx: Fx; flora: Flora; sun = new THREE.DirectionalLight(0xffffff, 1); tags = new Tags();
+  r: THREE.WebGLRenderer; scene = new THREE.Scene(); rig = new Rig(); sky = new Sky(); fx: Fx; flora: Flora; post = new Post(); drift: Drift; sun = new THREE.DirectionalLight(0xffffff, 1); tags = new Tags();
   private cs = new Map<number, CV>(); private hs = new Map<number, HV>(); private bs = new Map<number, BV>(); private ds = new Map<number, THREE.Mesh>(); private shots = new Map<number, { o: THREE.Mesh; px: number; py: number; pz: number; k: string; acc: number }>();
   private bags = new Map<number, THREE.Mesh>(); private cages = new Map<string, { o: THREE.Mesh; px: number; pz: number; s: number }>(); private wagons: { g: THREE.Group; wheels: THREE.Mesh[]; px: number; pz: number }[] = [];
   private leaf = makeLeafAtlas(); private mat: THREE.ShaderMaterial; private low: THREE.ShaderMaterial; private depth = paintDepth(this.leaf); private bg = backdrop(); private heart = new THREE.Group(); private crystal?: THREE.Mesh; private heartKey = ''; private ball?: THREE.Mesh; private ballP = { x: 0, y: 0, z: 0 };
@@ -41,9 +50,9 @@ export class World {
   ghost: { k: PlaceKind; cx: number; cz: number; ok: boolean; o: THREE.Mesh; rot: number } | null = null; private ghostMat: THREE.ShaderMaterial; private cells: THREE.Mesh; private amb = 0; title = 0; frame = 0; /** Light the valley as if it were some other time. */ skyAs: State | null = null;
 
   constructor(canvas: HTMLCanvasElement, public q: Quality) {
-    this.quality = q; this.r = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', alpha: false }); this.r.outputColorSpace = THREE.LinearSRGBColorSpace; this.r.shadowMap.enabled = true; this.r.shadowMap.type = THREE.PCFShadowMap; this.r.info.autoReset = true;
-    makeBrushTexture(); this.mat = paint({ double: true, leaf: this.leaf, sway: true, see: true }); this.low = paint({ double: true, leaf: this.leaf, sway: true }); this.ghostMat = paint({ double: true, leaf: this.leaf, actor: true }); this.ghostMat.uniforms.uFade.value = 0.72;
-    const S = this.scene; S.add(this.bg, terrain(), water(), bridge(), islands(this.leaf)); this.flora = new Flora(this.leaf); S.add(this.flora.group); this.fx = new Fx(q.particles); S.add(this.fx.group, this.tags.mesh, this.heart, this.select, this.focusRing, this.aimR, this.aimD); (this.aimR.material as THREE.ShaderMaterial).uniforms.uA.value = 0.5; this.select.visible = this.focusRing.visible = false;
+    this.quality = q; this.r = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', alpha: false }); this.r.outputColorSpace = THREE.LinearSRGBColorSpace; this.r.shadowMap.enabled = true; this.r.shadowMap.type = THREE.PCFShadowMap; this.r.info.autoReset = true;
+    makeBrushTexture(); makeDetailTexture(); this.mat = paint({ double: true, leaf: this.leaf, sway: true, see: true }); this.low = paint({ double: true, leaf: this.leaf, sway: true }); this.ghostMat = paint({ double: true, leaf: this.leaf, actor: true }); this.ghostMat.uniforms.uFade.value = 0.72;
+    const S = this.scene, land = terrain(); land.renderOrder = 2; this.drift = new Drift(floorAt); S.add(this.bg, land, water(), bridge(), islands(this.leaf), this.drift.group); this.flora = new Flora(this.leaf); S.add(this.flora.group); this.fx = new Fx(q.particles); S.add(this.fx.group, this.tags.mesh, this.heart, this.select, this.focusRing, this.aimR, this.aimD); (this.aimR.material as THREE.ShaderMaterial).uniforms.uA.value = 0.5; this.select.visible = this.focusRing.visible = false;
     this.sun.castShadow = true; this.sun.shadow.mapSize.set(q.shadow, q.shadow); this.sun.shadow.bias = -0.0008; this.sun.shadow.normalBias = 0.05; this.sun.shadow.radius = 2.2; S.add(this.sun, this.sun.target);
     for (const p of POIS) { const m = this.mesh(this.geo('poi-' + p.id, () => landmark(p.id)), this.scene, true); m.position.set(p.x, floorAt(p.x, p.z), p.z); m.rotation.y = 0.4; this.poiM.set(p.id, m); }
     this.camp(); this.rain = this.makeRain(); S.add(this.rain);
@@ -51,7 +60,10 @@ export class World {
   }
   private geo(k: string, f: () => THREE.BufferGeometry) { let g = this.geos.get(k); if (!g) this.geos.set(k, (g = f())); return g; }
   private mesh(g: THREE.BufferGeometry, parent: THREE.Object3D = this.scene, tall = false) { const m = new THREE.Mesh(g, tall ? this.mat : this.low); m.castShadow = m.receiveShadow = true; m.customDepthMaterial = this.depth; parent.add(m); return m; }
-  resize(w: number, h: number) { this.r.setPixelRatio(Math.min(devicePixelRatio, this.quality.dpr)); this.r.setSize(w, h, false); this.rig.resize(w, h); }
+  resize(w: number, h: number) {
+    const real = devicePixelRatio || 1, out = Math.min(real, 3, Math.sqrt(MAX_OUT / (w * h))), inn = Math.min(out, this.quality.dpr, Math.sqrt(MAX_IN / (w * h)));
+    this.r.setPixelRatio(out); this.r.setSize(w, h, false); this.post.size(w * inn, h * inn, this.quality.msaa); U.uCut.value = this.quality.msaa ? 0.05 : 0.5; this.rig.resize(w, h);
+  }
   setQuality(q: Quality) { this.quality = q; this.fx.p.max = q.particles; if (this.sun.shadow.mapSize.x !== q.shadow) { this.sun.shadow.mapSize.set(q.shadow, q.shadow); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; } this.resize(this.rig.w, this.rig.h); this.flora.touch(); }
 
   /** The kingdom's outpost across the bridge. */
@@ -82,11 +94,12 @@ export class World {
     this.rig.shake = Math.max(this.rig.shake, this.fx.shake); this.fx.shake = 0; this.rig.update(dt); const cam = this.rig.cam; this.fx.right.setFromMatrixColumn(cam.matrixWorld, 0); this.fx.fwd.set(Math.sin(this.rig.yaw), 0, Math.cos(this.rig.yaw));
     const bgU = (this.bg.material as THREE.ShaderMaterial).uniforms; bgU.uTop.value.copy(this.sky.top); bgU.uAurora.value = this.sky.aurora; bgU.uAsp.value = this.rig.w / this.rig.h; bgU.uOff.value.set((this.rig.x * Math.cos(this.rig.yaw) - this.rig.z * Math.sin(this.rig.yaw)) * 0.006, -(this.rig.x * Math.sin(this.rig.yaw) + this.rig.z * Math.cos(this.rig.yaw)) * 0.004);
     this.tags.begin(); this.layout(S, dt); this.creatures(S, a, simDt, dt); this.humans(S, a, simDt); this.things(S, a, dt); this.fx.zones(s.zones, simDt || 1e-6); this.ambient(S, dt); this.fx.update(simDt > 0 ? Math.min(simDt, 0.08) : dt * 0.15); this.tags.end(); this.lamps(S); this.markers(S, dt);
-    const ex = this.rig.extents(); this.flora.cull(this.rig.x, this.rig.z, this.rig.yaw, ex.w, ex.h, this.quality.grass * clamp(1.5 - this.rig.size / 60, 0.35, 1));
+    const ex = this.rig.extents(); this.flora.cull(this.rig.x, this.rig.z, this.rig.yaw, ex.w, ex.h, this.quality.grass * clamp(1.5 - this.rig.size / 60, 0.45, 1));
+    this.drift.update(this.rig.x, this.rig.z, floorAt(clamp(this.rig.x, -HALF, HALF), clamp(this.rig.z, -HALF, HALF)), Math.max(ex.w, ex.h) + 2, dt, this.time, S.raining, this.quality.grass);
     // Shadow frustum follows the view and snaps to its own texels, so edges do not crawl.
     const R = Math.min(46, Math.hypot(ex.w, ex.h * 0.9) + 2), sc = this.sun.shadow.camera; if (Math.abs(sc.right - R) > 0.8) { sc.left = sc.bottom = -R; sc.right = sc.top = R; sc.near = 1; sc.far = 170; sc.updateProjectionMatrix(); } const tx = (sc.right * 2) / this.quality.shadow, d = this.sky.sunDir; tmp.set(this.rig.x, 0, this.rig.z); const sx = new THREE.Vector3(d.z, 0, -d.x).normalize(), sy = new THREE.Vector3().crossVectors(d, sx); const qx = Math.round(tmp.dot(sx) / tx) * tx, qy = Math.round(tmp.dot(sy) / tx) * tx; tmp.copy(sx).multiplyScalar(qx).addScaledVector(sy, qy); this.sun.target.position.copy(tmp); this.sun.position.copy(tmp).addScaledVector(d, 85);
     const ru = (this.rain.material as THREE.ShaderMaterial).uniforms; this.rainA += ((S.raining ? 1 : 0) - this.rainA) * damp(1.2, dt); ru.uA.value = this.rainA; ru.uAsp.value = this.rig.w / this.rig.h; this.rain.visible = this.rainA > 0.02;
-    this.r.render(this.scene, cam);
+    const sm = this.r.shadowMap; sm.autoUpdate = false; sm.needsUpdate = this.frame % this.quality.sun === 0 || this.frame < 4; this.post.draw(this.r, this.scene, cam);
   }
 
   private creatures(S: Sim, a: number, simDt: number, dt: number) {
@@ -210,13 +223,10 @@ export class World {
 
   /* ---------- air ---------- */
   private ambient(S: Sim, dt: number) {
-    const s = S.s, r = Math.random, n = U.uNight.value, ex = this.rig.extents(), P = this.fx.p, k = Math.min(1, this.quality.particles / 800); this.amb += dt * (6 + ex.w * 0.35) * k; const spot = () => { const a = (r() * 2 - 1) * ex.w, b = (r() * 2 - 1) * ex.h, c = Math.cos(this.rig.yaw), q = Math.sin(this.rig.yaw); return { x: this.rig.x + a * c + b * q, z: this.rig.z - a * q + b * c }; };
+    const s = S.s, r = Math.random, n = U.uNight.value, ex = this.rig.extents(), P = this.fx.p, k = Math.min(1, this.quality.particles / 800); this.amb += S.raining ? dt * (30 + ex.w * 2.2) * k : 0; const spot = () => { const a = (r() * 2 - 1) * ex.w, b = (r() * 2 - 1) * ex.h, c = Math.cos(this.rig.yaw), q = Math.sin(this.rig.yaw); return { x: this.rig.x + a * c + b * q, z: this.rig.z - a * q + b * c }; };
     while (this.amb > 1) {
       this.amb -= 1; const p = spot(); if (Math.hypot(p.x, p.z) > 56) continue; const g = floorAt(p.x, p.z);
-      if (S.raining) { if (r() < 0.7) this.fx.p.add({ x: p.x, y: g + 0.06, z: p.z, life: 0.35, s0: 0.05, s1: 0.22, c: [0.85, 0.95, 1], sh: SH.ring, a: 0.55, lit: 0 }); continue; }
-      if (n > 0.3) { if (r() < n * 0.55) P.add({ x: p.x, y: g + 0.3 + r() * 1.6, z: p.z, vx: (r() - 0.5) * 0.5, vz: (r() - 0.5) * 0.5, vy: (r() - 0.4) * 0.3, life: 3 + r() * 3, s0: 0.12, s1: 0.09, c: r() < 0.6 ? [1, 0.92, 0.5] : [0.6, 1, 0.8], sh: SH.dot, lit: 0, add: 0.9, sway: 0.35, a: 0.9 }); }
-      else if (r() < 0.34) P.add({ x: p.x, y: g + 3 + r() * 3, z: p.z, vy: -0.55, life: 6, s0: 0.09 + r() * 0.04, c: ([[1, 0.62, 0.82], [1, 0.78, 0.36], [0.78, 0.92, 0.35], [0.8, 0.66, 1]] as [number, number, number][])[Math.floor(r() * 4)], sh: r() < 0.5 ? SH.leaf : SH.petal, vr: 1.6, sway: 0.7, floor: g + 0.04, rot: r() * 6 });
-      else if (r() < 0.2) P.add({ x: p.x, y: g + 0.5 + r() * 2, z: p.z, life: 4, vy: 0.05, s0: 0.035, c: [1, 1, 0.92], sh: SH.dot, lit: 0, add: 0.6, a: 0.7, sway: 0.4 });
+      if (S.raining) { P.add({ x: p.x, y: g + 0.06, z: p.z, life: 0.32, s0: 0.03, s1: 0.2, c: [0.85, 0.95, 1], sh: SH.ring, a: 0.6, lit: 0 }); if (r() < 0.5) P.add({ x: p.x, y: g + 0.08, z: p.z, vx: (r() - 0.5) * 0.9, vz: (r() - 0.5) * 0.9, vy: 1.3, g: 7, life: 0.3, s0: 0.03, c: [0.92, 0.98, 1], sh: SH.drop, lit: 0 }); }
     }
     // The Heartlight breathes; the falls smoke; Warm Ground steams; the hollow keeps its mist.
     const near = (x: number, z: number) => Math.hypot(x - this.rig.x, z - this.rig.z) < this.rig.size * 1.1; if (r() < dt * 7 * (0.5 + n)) { const a = r() * TAU, q = 0.6 + r() * 1.6; P.add({ x: Math.cos(a) * q, y: floorAt(0, 0) + 0.4 + r(), z: Math.sin(a) * q, vy: 0.55 + r() * 0.5, life: 2.4, s0: 0.1, s1: 0.02, c: r() < 0.5 ? [1, 0.72, 0.92] : [0.85, 0.72, 1], sh: SH.spark, lit: 0, add: 0.6, sway: 0.25 }); }
@@ -239,7 +249,7 @@ export class World {
       const wd = s.humans.find((h) => h.kind === 'warden' && h.st !== 'gone'); if (wd) add(wd.x, floorAt(wd.x, wd.z) + 2.6, wd.z, 6, [0.9 * k, 0.3 * k, 0.75 * k], -8);
       for (const p of POIS) { const c = ({ shrine: [0.9, 0.75, 0.5], vents: [1, 0.45, 0.2], hollow: [0.3, 0.8, 0.65], crag: [0.8, 0.75, 0.35], grove: [0.95, 0.7, 0.55] } as Record<string, number[]>)[p.id]; add(p.x, floorAt(p.x, p.z) + 1.4, p.z, 5.5, c.map((v) => v * k * 0.8) as [number, number, number]); }
     }
-    list.sort((a, b) => a.w - b.w); for (let i = 0; i < LAMPS; i++) { const q = list[i]; if (q) { U.uLampP.value[i].set(q.x, q.y, q.z, q.r); U.uLampC.value[i].set(...q.c); } else U.uLampC.value[i].set(0, 0, 0); }
+    list.sort((a, b) => a.w - b.w); for (let i = 0; i < LAMPS; i++) { const q = list[i]; if (q) { U.uLampP.value[i].set(q.x, q.y, q.z, q.r); U.uLampC.value[i].set(...q.c); } else U.uLampC.value[i].set(0, 0, 0); } U.uLampN.value = Math.min(LAMPS, list.length);
   }
 
   private markers(S: Sim, dt: number) {

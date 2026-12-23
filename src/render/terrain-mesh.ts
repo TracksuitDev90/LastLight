@@ -40,26 +40,35 @@ export function terrain() {
     surface: /* glsl */ `
       vec4 sp = texture2D(uSplat, P.xz/${SPAN.toFixed(1)}+.5);
       vec4 d1 = texture2D(uTex, P.xz*.115), d2 = texture2D(uTex, P.zx*.31+.37);
-      float dab = d1.r*.62+d2.r*.38, bi = clamp(sp.b+(d1.r-.5)*.34+(d1.g-.5)*.3,0.,1.);
-      vec3 lo = ramp3(vec3(.33,.34,.70), vec3(.17,.50,.42), vec3(.55,.47,.24), bi);
-      vec3 mid= ramp3(vec3(.49,.47,.85), vec3(.32,.66,.38), vec3(.76,.64,.28), bi);
-      vec3 hi = ramp3(vec3(.70,.58,.95), vec3(.55,.80,.36), vec3(.93,.80,.38), bi);
-      float tone = clamp(dab*1.15-.08+(sp.a-.5)*.55,0.,1.);
-      base = tone<.5 ? mix(lo,mid,smoothstep(.12,.5,tone)) : mix(mid,hi,smoothstep(.5,.9,tone));
-      // Worn earth: pale, a little pink, breaking up at the edges.
-      float road = smoothstep(.40,.60, sp.r+(dab-.5)*.62);
-      vec3 dirt = mix(vec3(.62,.46,.50), vec3(.86,.72,.64), smoothstep(.25,.8,d2.r*.6+d1.a*.4));
-      base = mix(base, dirt, road*.92);
-      base = mix(base, mid*.78, smoothstep(.0,.5,road)*(1.-road)*.55);
-      // Stream bank.
-      float bank = smoothstep(.42,.62, sp.g+(dab-.5)*.5);
-      base = mix(base, mix(vec3(.55,.49,.66),vec3(.84,.77,.76),d2.r), bank*.95);
-      base = mix(base, vec3(.22,.42,.52), smoothstep(-.1,-.75,P.y)*step(P.y,.2)*step(length(P.xz),58.)*bank);
+      // Two layers of blades at different scales, swapped in patches so the tile never shows.
+      vec4 f1 = texture2D(uDet, P.xz*.205,-.35), f2 = texture2D(uDet, P.zx*.262+.31,-.35);
+      float sw = cut(.5,d1.r*.6+f1.r*.4), turf = mix(f1.r,f2.r,sw), grit = mix(f1.g,f2.g,sw);
+      float gust = gustAt(P.xz);
+      float dab = d1.r*.62+d2.r*.38, bi = clamp(sp.b+(d1.r-.5)*.30+(d1.g-.5)*.3+(turf-.5)*.10,0.,1.);
+      vec3 lo = ramp3(vec3(.29,.30,.66), vec3(.11,.43,.38), vec3(.49,.41,.21), bi);
+      vec3 mid= ramp3(vec3(.46,.44,.83), vec3(.26,.62,.36), vec3(.73,.60,.25), bi);
+      vec3 hi = ramp3(vec3(.68,.56,.95), vec3(.52,.80,.33), vec3(.93,.79,.35), bi);
+      vec3 top = ramp3(vec3(.86,.74,1.), vec3(.76,.93,.42), vec3(1.,.92,.56), bi);
+      float tone = clamp(dab*.92-.04+(sp.a-.5)*.45+(turf-.40)*.50+gust*.13,0.,1.);
+      base = mix(lo,mix(lo,mid,.6),cut(.25,tone)); base = mix(base,mid,cut(.37,tone)); base = mix(base,mix(mid,hi,.55),cut(.52,tone)); base = mix(base,hi,cut(.66,tone)); base = mix(base,top,cut(.86,tone));
+      // Worn earth: pale, a little pink, with stones in it and blades leaning over the edge.
+      float road = cut(.50, sp.r+(dab-.5)*.40+(turf-.45)*.34);
+      float dt2 = d2.r*.5+d1.a*.3+(grit-.45)*.46;
+      vec3 dirt = mix(vec3(.60,.44,.49), vec3(.74,.58,.56), cut(.33,dt2)); dirt = mix(dirt, vec3(.84,.69,.62), cut(.47,dt2)); dirt = mix(dirt, vec3(.94,.83,.74), cut(.66,dt2));
+      float lip = smoothstep(.24,.50,sp.r+(dab-.5)*.40+(turf-.45)*.34)*(1.-road);
+      base = mix(base, lo*.92, lip*.60);
+      base = mix(base, dirt, road);
+      // Stream bank: pebbles, then wet stones under the water line.
+      float bank = cut(.52, sp.g+(dab-.5)*.34+(turf-.45)*.20);
+      vec3 sand = mix(vec3(.50,.45,.62), vec3(.70,.63,.72), cut(.38,d2.r*.35+grit*.65)); sand = mix(sand, vec3(.90,.84,.82), cut(.60,d2.r*.35+grit*.65));
+      base = mix(base, sand, bank);
+      base = mix(base, mix(vec3(.16,.34,.47),vec3(.34,.55,.60),cut(.5,grit)), smoothstep(-.1,-.75,P.y)*step(P.y,.2)*step(length(P.xz),58.)*bank);
       // Cliffs: violet stone in broken horizontal strokes, moss hanging over the lip.
-      float sl = 1.-N.y, rk = smoothstep(.17,.30, sl+(d2.r-.5)*.16);
+      float sl = 1.-N.y, rk = cut(.235, sl+(d2.r-.5)*.14+(turf-.45)*.10);
       float st = texture2D(uTex, vec2((P.x+P.z)*.07, P.y*.24)).a, sd = texture2D(uTex, vec2((P.x-P.z)*.16, P.y*.42)).r;
-      vec3 rock = mix(vec3(.40,.36,.66), vec3(.74,.68,.92), smoothstep(.25,.8,st*.55+sd*.5));
+      vec3 rock = mix(vec3(.40,.36,.66), vec3(.74,.68,.92), cut(.46,st*.55+sd*.5)*.6+smoothstep(.25,.8,st*.55+sd*.5)*.4);
       rock = mix(rock, vec3(.98,.80,.80), smoothstep(.72,.95,sd)*.45);
+      vec2 cu = abs(N.x)>abs(N.z) ? P.zy : P.xy; float chip = texture2D(uDet, cu*.21,-.6).b; rock *= .80+.42*chip;
       base = mix(base, rock, rk);
       if(uGrid>0.){
         float hr = length(P.xz-uHeart.xy);
@@ -96,18 +105,27 @@ export function water() {
   const m = new THREE.Mesh(g, paint({
     double: true, surface: /* glsl */ `
       float ac=vCol.r, al=vCol.g, fl=vCol.b; N=vec3(0.,1.,0.);
-      vec2 q=vec2(ac*.42,al*.10);
-      float f1=texture2D(uTex,q*vec2(.9,.55)+vec2(0.,-uTime*mix(.035,.30,fl))).a;
-      float f2=texture2D(uTex,q*vec2(1.7,1.5)+vec2(.31+.02*sin(uTime*.6+al),-uTime*mix(.06,.52,fl))).r;
-      float f3=texture2D(uTex,P.xz*.10+uTime*vec2(.008,-.011)).r;
-      float ed=abs(ac);
-      base = mix(vec3(.09,.47,.66), vec3(.30,.83,.82), smoothstep(.05,.85,ed*.8+(f3-.5)*.7));
-      base = mix(base, vec3(.52,.95,.86), smoothstep(.55,.75,f2*.55+f3*.45)*.55);
-      float foam = smoothstep(.60,.66, f1*.62+f2*.38+ed*.05) * (1.-fl);
-      foam = max(foam, smoothstep(.86,.93, ed+(f2-.5)*.24));
-      float fallF = smoothstep(.30,.62, f1*.55+f2*.55); foam = mix(foam, max(foam*.5,fallF), fl);
-      base = mix(base, vec3(.93,1.,.99), foam*mix(.62,.9,fl));
+      vec2 q=vec2(ac*.42,al*.10); float ed=abs(ac), T=uTime;
+      float f3=texture2D(uTex,P.xz*.10+T*vec2(.008,-.011)).r;
+      // Two sheets of streaks sliding at different speeds; where they agree, light gathers in thin moving lines.
+      float a1=texture2D(uTex,q*vec2(.9,.62)+vec2(.0,-T*mix(.050,.30,fl))).a;
+      float a2=texture2D(uTex,q*vec2(1.3,.95)+vec2(.37+.015*sin(T*.7+al*.8),-T*mix(.078,.52,fl))).r;
+      float a3=texture2D(uTex,q*vec2(2.6,2.1)+vec2(.11,-T*mix(.115,.70,fl))).a;
+      float bed=texture2D(uDet,P.xz*.24+(a2-.5)*.035,-.5).g;
+      float deep=ed*.95+(f3-.5)*.34+(a2-.5)*.16;
+      base = mix(vec3(.05,.36,.60), vec3(.08,.47,.68), cut(.30,deep)); base = mix(base, vec3(.13,.60,.75), cut(.52,deep)); base = mix(base, vec3(.27,.77,.80), cut(.74,deep));
+      base = mix(base, base*mix(.78,1.24,cut(.48,bed)), smoothstep(.45,.95,ed)*.75*(1.-fl));
+      float web=abs(a1*.52+a2*.48-.5), ln=(1.-cut(.020+.016*ed,web))*(1.-fl);
+      base = mix(base, vec3(.55,.95,.92), ln*.72);
+      float fleck = cut(.755, a3*.62+a2*.38+ed*.03)*(1.-fl); base = mix(base, vec3(.95,1.,1.), fleck*.92);
+      // Foam laps the banks in two thin lines that breathe in and out.
+      float lap=ed+(a2-.5)*.13+(a3-.5)*.05+.016*sin(T*1.5+al*1.1), foam=cut(.885,lap); float l2=lap+.075+.03*sin(T*.9+al*.6); foam=max(foam,(1.-cut(.016,abs(l2-.885)))*.85*(1.-fl));
+      float fallF = cut(.50,a1*.40+a3*.60), fallG = cut(.60,a1*.3+a2*.7); foam = mix(foam, max(foam*.5,max(fallF*.9,fallG)), fl);
+      base = mix(base, vec3(.93,1.,.99), foam*mix(.86,.92,fl));
+      // Sun on the water: a scatter of small hard glints.
+      float gl=texture2D(uDet,P.xz*.41+T*vec2(.021,.013)).g*texture2D(uDet,P.zx*.37-T*vec2(.017,.024)).g; base = mix(base, vec3(1.), cut(.52,gl)*(1.-uNight*.4)*(1.-fl)*(1.-uWet));
       base = mix(base, base*vec3(.50,.52,.86), uNight*.5);
+      foam = max(foam,max(ln*.5,fleck));
       glow = uNight*(.10+foam*.35);`,
   })); m.receiveShadow = true; m.matrixAutoUpdate = false; return m;
 }
@@ -162,6 +180,8 @@ export function backdrop() {
 
 /** Still water for the garden pond. */
 export const pondMat = () => paint({ surface: /* glsl */ `
-  float a=texture2D(uTex,P.xz*.16+uTime*vec2(.012,.007)).r, b=texture2D(uTex,P.zx*.27-uTime*vec2(.009,.014)).r; N=vec3(0.,1.,0.);
-  base=mix(vec3(.10,.46,.64),vec3(.32,.82,.82),smoothstep(.2,.85,vCol.r+(a-.5)*.6)); base=mix(base,vec3(.90,1.,.98),smoothstep(.68,.73,a*.5+b*.5)*.7); base=mix(base,base*vec3(.55,.55,.9),uNight*.4); glow=uNight*.22;` });
+  float a=texture2D(uTex,P.xz*.16+uTime*vec2(.012,.007)).r, b=texture2D(uTex,P.zx*.27-uTime*vec2(.016,.021)).r, c=texture2D(uTex,P.xz*.21+uTime*vec2(-.014,.018)).a; N=vec3(0.,1.,0.);
+  float deep=1.-vCol.r+(a-.5)*.35, bed=texture2D(uDet,P.xz*.25+(b-.5)*.03,-.5).g; base=mix(vec3(.27,.77,.80),vec3(.13,.60,.75),cut(.22,deep)); base=mix(base,vec3(.07,.46,.67),cut(.46,deep)); base=mix(base,vec3(.05,.37,.60),cut(.72,deep)); base*=mix(1.,mix(.8,1.2,cut(.48,bed)),smoothstep(.5,.1,deep)*.7);
+  float web=1.-cut(.024,abs(b*.5+c*.5-.5)); base=mix(base,vec3(.55,.95,.92),web*.7); base=mix(base,vec3(1.),cut(.955,vCol.r+(b-.5)*.08)*.85);
+  float gl=texture2D(uDet,P.xz*.41+uTime*vec2(.021,.013)).g*texture2D(uDet,P.zx*.37-uTime*vec2(.017,.024)).g; base=mix(base,vec3(1.),cut(.52,gl)*(1.-uNight*.4)); base=mix(base,base*vec3(.55,.55,.9),uNight*.4); glow=uNight*.22;` });
 export function pondGeo() { const b = new Builder(2); b.lathe([[0.02, 0.17], [1.2, 0.17], [2.1, 0.17], [2.62, 0.16]], (t) => [t, t, t] as [number, number, number], { sides: 26, wob: 0.02 }); return b.build(); }

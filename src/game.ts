@@ -28,10 +28,20 @@ export class Game {
   /* ---------- quality ---------- */
   private small = Math.min(innerWidth, innerHeight) < 600;
   private pickQuality(): Quality { return prefs.quality === 'auto' ? { ...(this.small ? QUALITY.medium : QUALITY.high) } : { ...QUALITY[prefs.quality] }; }
-  applyQuality() { this.qi = 0; this.W.setQuality(this.pickQuality()); }
-  private static STEPS: Partial<Quality>[] = [{ dpr: 1.5 }, { dpr: 1.25, grass: 0.55, particles: 500 }, { dpr: 1, grass: 0.4, shadow: 1024, particles: 360 }, { dpr: 0.8, grass: 0.25, shadow: 768, particles: 260 }];
-  /** Steps down when frames run long. It never steps back up in a session, so the picture does not flicker between settings. */
-  private adapt(ms: number) { if (prefs.quality !== 'auto' || document.hidden) return; this.frames.push(ms); if (this.frames.length < 80) return; const a = this.frames.sort((x, y) => x - y)[48]; this.frames = []; if (a > 27 && this.qi < Game.STEPS.length) { const st = Game.STEPS[this.qi++], q = { ...this.W.quality }; for (const k in st) { const n = k as keyof Quality; q[n] = Math.min(q[n], st[n]!); } this.W.setQuality(q); } }
+  applyQuality() { this.qi = 0; this.trial = null; this.settled = false; this.frames = []; this.W.setQuality(this.pickQuality()); }
+  /** What goes first when frames run long: things nobody misses. The picture's own sharpness goes last, and never below 1.5. */
+  private static STEPS: Partial<Quality>[] = [{ shadow: 1280, sun: 2 }, { grass: 0.6, particles: 520 }, { dpr: 2 }, { sun: 3, shadow: 1024, grass: 0.45 }, { dpr: 1.75, particles: 380 }, { dpr: 1.5, grass: 0.35 }];
+  private trial: { q: Quality; a: number } | null = null; private settled = false; private slowT = 0;
+  /**
+   * Sheds one thing, checks that it helped, and puts it back if it did not. Browsers cap frames at 30 to save power (and inside other pages),
+   * which looks exactly like a slow device until you notice that doing less changes nothing.
+   */
+  private adapt(ms: number) {
+    if (prefs.quality !== 'auto' || document.hidden || ms > 400) return; this.frames.push(ms); if (this.frames.length < 70) return; const a = this.frames.sort((x, y) => x - y)[40]; this.frames = [];
+    if (this.trial) { const { q, a: was } = this.trial; this.trial = null; if (a > was * 0.93) { this.qi--; this.settled = true; this.slowT = was; this.W.setQuality(q); return; } }
+    if (this.settled) { if (a < this.slowT * 1.35) return; this.settled = false; }
+    if (a > 22 && this.qi < Game.STEPS.length) { const st = Game.STEPS[this.qi++], q = { ...this.W.quality }, had = { ...q }; let ch = false; for (const k in st) { const n = k as keyof Quality, v = n === 'sun' ? Math.max(q[n], st[n]!) : Math.min(q[n], st[n]!); if (v !== q[n]) { q[n] = v; ch = true; } } if (ch) { this.trial = { q: had, a }; this.W.setQuality(q); } }
+  }
   private resize() { this.W.resize(innerWidth, innerHeight); this.W.rig.tsize = Math.min(this.W.rig.max, Math.max(this.W.rig.min, this.W.rig.tsize)); }
 
   /* ---------- where we are ---------- */

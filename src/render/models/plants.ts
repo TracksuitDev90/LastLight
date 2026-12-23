@@ -19,8 +19,8 @@ export function tree(kind: TreeKind, seed = 1) {
     const top: V3 = [bend * 0.9, 3.0, bz * 0.8];
     b.tube([[0, -0.3, 0], [-bend * 0.35, 0.9, 0], [bend * 0.25, 1.9, bz * 0.4], top], [0.42, 0.24, 0.2, 0.12], (t) => bark(t), { sides: 7, wobble: 0.22 });
     for (let i = 0; i < 4; i++) { const a = i * 1.57 + r.range(-0.4, 0.4); b.tube([[Math.cos(a) * 0.12, 0.16, Math.sin(a) * 0.12], [Math.cos(a) * 0.5, 0.02, Math.sin(a) * 0.5], [Math.cos(a) * 0.85, -0.16, Math.sin(a) * 0.85]], [0.18, 0.11, 0.04], c[2], { sides: 5 }); }
-    const blobs: [V3, V3, number][] = [[[top[0], 3.75, top[2]], [1.45, 1.05, 1.4], 46]];
-    for (let i = 0; i < 4; i++) { const a = i * 1.7 + r.range(-0.3, 0.3), d = r.range(1.05, 1.5), y = r.range(2.5, 3.4), e: V3 = [top[0] * 0.6 + Math.cos(a) * d, y, top[2] * 0.6 + Math.sin(a) * d]; b.tube([[bend * 0.25, 1.9, bz * 0.4], [e[0] * 0.55, y * 0.82, e[2] * 0.55], e], [0.11, 0.07, 0.03], c[2], { sides: 5 }); blobs.push([e, [r.range(0.75, 1.05), r.range(0.55, 0.75), r.range(0.75, 1.05)], 20]); }
+    const blobs: [V3, V3, number][] = [[[top[0], 3.75, top[2]], [1.45, 1.05, 1.4], 64]];
+    for (let i = 0; i < 4; i++) { const a = i * 1.7 + r.range(-0.3, 0.3), d = r.range(1.05, 1.5), y = r.range(2.5, 3.4), e: V3 = [top[0] * 0.6 + Math.cos(a) * d, y, top[2] * 0.6 + Math.sin(a) * d]; b.tube([[bend * 0.25, 1.9, bz * 0.4], [e[0] * 0.55, y * 0.82, e[2] * 0.55], e], [0.11, 0.07, 0.03], c[2], { sides: 5 }); blobs.push([e, [r.range(0.75, 1.05), r.range(0.55, 0.75), r.range(0.75, 1.05)], 28]); }
     for (const [p, q, n] of blobs) { b.blob([p[0], p[1] - 0.05, p[2]], [q[0] * 0.8, q[1] * 0.72, q[2] * 0.8], mixRGB(hex(c[0]), hex(c[1]), 0.45), { c2: c[1], detail: 1 }); b.leaves(p, q, n, 0.44, c[0], c[1], { sway: 0.16 }); }
   } else if (kind === 'shelf') {
     // Stacked fungus caps winding up a crooked stem.
@@ -71,6 +71,19 @@ export function tuft() {
     const c0: RGB = [0.62, 0.68, 0.66], c1: RGB = [0.8, 0.84, 0.76], c2: RGB = [1.0, 1.0, 0.82];
     const v = [[o[0] - px, 0, o[2] - pz], [o[0] + px, 0, o[2] + pz], [o[0] + dx * h * 0.3 - px * 0.7, h * 0.6, o[2] + dz * h * 0.3 - pz * 0.7], [o[0] + dx * h * 0.3 + px * 0.7, h * 0.6, o[2] + dz * h * 0.3 + pz * 0.7], [o[0] + dx * h * 0.85, h, o[2] + dz * h * 0.85]] as V3[];
     const id = v.map((p, k) => b.vert(p, up, k < 2 ? c0 : k < 4 ? c1 : c2, 0, k < 2 ? 0 : k < 4 ? 0.06 : 0.16)); b.idx.push(id[0], id[1], id[3], id[0], id[3], id[2], id[2], id[3], id[4]); }
+  return b.build();
+}
+/** Short lawn: eight one-triangle blades, so there can be thousands. */
+export function sprig() {
+  const b = new Builder(9);
+  for (let i = 0; i < 8; i++) { const a = i * 2.4, d = 0.05 + (i % 4) * 0.075, x = Math.cos(a) * d, z = Math.sin(a) * d, h = 0.1 + (i % 3) * 0.045, q = a + 1.1, w = 0.021, lx = Math.cos(a + i) * h * 0.55, lz = Math.sin(a + i) * h * 0.55; const c: RGB = i % 3 ? [0.86, 0.9, 0.8] : [1.12, 1.12, 0.95], c0: RGB = [c[0] * 0.66, c[1] * 0.72, c[2] * 0.74];
+    b.idx.push(b.vert([x - Math.cos(q) * w, -0.01, z - Math.sin(q) * w], [0, 1, 0], c0, 0, 0), b.vert([x + Math.cos(q) * w, -0.01, z + Math.sin(q) * w], [0, 1, 0], c0, 0, 0), b.vert([x + lx, h, z + lz], [0, 1, 0], c, 0, 0.09)); }
+  return b.build();
+}
+/** Things lying on the ground. */
+export function litter(kind: 'leaf' | 'stone') {
+  const b = new Builder(5); if (kind === 'stone') { b.rock([0, 0.02, 0], [0.12, 0.075, 0.1], '#ffffff', { planes: 7, detail: 0 }); b.rock([0.17, 0.01, 0.06], [0.06, 0.045, 0.055], '#e8e4f4', { planes: 6, detail: 0 }); return b.build(); }
+  for (const [x, z, r, s] of [[0, 0, 0.3, 0.13], [0.24, 0.13, 1.9, 0.1], [-0.17, 0.2, 4.1, 0.11]] as const) { const c = Math.cos(r), q = Math.sin(r), v = ([[-1, 0], [-0.3, 0.42], [1, 0], [-0.3, -0.42]] as const).map(([u, w], i) => b.vert([x + (u * c - w * q) * s, 0.012 + (i % 2) * 0.035, z + (u * q + w * c) * s], [0, 1, 0], i === 1 ? [0.82, 0.8, 0.86] : [1, 1, 1], 0, 0)); b.idx.push(v[0], v[1], v[2], v[0], v[2], v[3]); }
   return b.build();
 }
 /** A low cluster of flat petals, coloured per instance. */
